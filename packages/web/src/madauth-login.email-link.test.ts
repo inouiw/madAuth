@@ -73,6 +73,27 @@ describe('<madauth-login> and the e-mail link', () => {
     expect(text('.others h3')).toBe('Other ways to sign in');
   });
 
+  it('D18b: offers the e-mail link on the "Create account" form too, and only when it is on', async () => {
+    const server = fakeServer();
+    await Madauth.initialize({ serverUrl: SERVER, providers: [new Password(), new EmailLink()] });
+    void Madauth.showSignInDialog({ view: 'signup' });
+    await settle();
+    expect(text('h2')).toBe('Create account');
+    expect($('.others')).toBeNull();
+
+    server.methods['email-link'] = true;
+    await Madauth.initialize({ serverUrl: SERVER, providers: [new Password(), new EmailLink()] });
+    void Madauth.showSignInDialog({ view: 'signup' });
+    await settle();
+    expect(text('h2')).toBe('Create account');
+    expect(text('.others h3')).toBe('Other ways to create an account');
+    expect([...login().shadowRoot!.querySelectorAll<HTMLElement>('.others [data-method]')].map((row) => row.dataset.method)).toEqual(['email-link']);
+
+    await click('.others [data-method="email-link"]');
+    expect(text('h2')).toBe('Sign in with an email link');
+    expect(text('p.lead')).toBe('We’ll email you a link to sign in. New here? The link creates your account.');
+  });
+
   it('D19: sends the link, shows the inbox view, sends again, and signs in with the code', async () => {
     const server = fakeServer();
     server.methods['email-link'] = true;
