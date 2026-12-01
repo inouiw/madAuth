@@ -1505,6 +1505,9 @@ export class MadauthLogin extends LitElement {
     // A provider (Google, GitHub) signs up a new user as well, so its button is offered here too: this form
     // makes an account with a password (or the app, or a passkey) only.
     const slots = this.providerSlots(this.offered.filter((m) => !!providerFor(m.id)?.renderButton));
+    // The e-mail link signs up a new address too, so someone who opened the dialog on this form finds it
+    // here as well, not only on the sign-in form.
+    const others = this.offered.filter((m) => m.id === 'email-link');
     // The switch between a password and a passkey, when both sign people up here.
     const instead =
       this.primary === 'password' && this.passkeySignUpAvailable
@@ -1527,6 +1530,16 @@ export class MadauthLogin extends LitElement {
         </button>
       </form>
       <p class="links">${instead}${this.questionLink(s.haveAccount, 'back', () => this.goTo('signin'))}</p>
+      ${others.length
+        ? html`
+            <section class="others">
+              <h3>${s.otherWaysSignUp}</h3>
+              <ul>
+                ${others.map((m) => html`<li>${this.renderRow(m)}</li>`)}
+              </ul>
+            </section>
+          `
+        : null}
     `;
   }
 

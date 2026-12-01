@@ -17,7 +17,7 @@ Set these on `madauth-login` or any ancestor (e.g. `:root`).
 | Property | Default | Description |
 | --- | --- | --- |
 | `--madauth-primary` | `#17181a` (light), `#f1f2f3` (dark) | Fill color of the primary buttons ("Sign in", "Create account", …). Its text switches between white and near-black to stay readable on the color you set. |
-| `--madauth-radius` | `14px` | Corner radius of the dialog. Buttons and fields use this value minus 6px, the "Other ways to sign in" list minus 4px. |
+| `--madauth-radius` | `14px` | Corner radius of the dialog. Buttons and fields use this value minus 6px, the "Other ways to sign in" list (on the "Create account" form: "Other ways to create an account") minus 4px. |
 | `--madauth-font` | `'Public Sans Variable', 'Public Sans', system-ui, sans-serif` | Font family of the dialog. See [Font](#font). |
 
 ```css
@@ -57,7 +57,7 @@ Use `::part()` to style an element directly.
 | Part | Element |
 | --- | --- |
 | `dialog` | The dialog box itself (`<dialog>`). |
-| `method` | Each sign-in method button: the submit buttons of the forms ("Sign in", "Create account", "Turn on", …), the "Sign in with a passkey" button, and every row under "Other ways to sign in". Google's own button (with `GoogleFedcm`) and the redirect buttons (with `GoogleRedirect` and `GitHub`) follow the providers' design and can't be styled; they take the dialog's light or dark look. |
+| `method` | Each sign-in method button: the submit buttons of the forms ("Sign in", "Create account", "Turn on", …), the "Sign in with a passkey" button, and every row under "Other ways to sign in" and "Other ways to create an account". Google's own button (with `GoogleFedcm`) and the redirect buttons (with `GoogleRedirect` and `GitHub`) follow the providers' design and can't be styled; they take the dialog's light or dark look. |
 | `error` | The message shown when a sign-in fails. |
 | `form` | Each form: sign in (`signin`), create account (`signup`), forgot password (`forgot`), code (`code`), new password (`reset`), the e-mail link (`email-link`), the authenticator app's: sign in with it (`authenticator`), the second step (`authenticator-code`), the setup (`authenticator-setup`), the code before new recovery codes, a new app or removing it (`authenticator-confirm`), and the SMS code's: the second step (`sms-code`), adding a phone (`sms-setup`, `sms-setup-code`), a new API key (`api-key-create`), and a sign-in provider in the admin dialog (`provider-form`). The class names tell them apart. |
 | `input` | Each text field and select, e.g. the second factor to ask for first in the methods dialog. |

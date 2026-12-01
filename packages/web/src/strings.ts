@@ -18,6 +18,8 @@ export const en = {
   /** Between the providers' buttons (Google, GitHub) and the e-mail & password form. */
   or: 'or',
   otherWays: 'Other ways to sign in',
+  /** Above the e-mail link's row on the "Create account" form. */
+  otherWaysSignUp: 'Other ways to create an account',
   /** Before the link "madAuth" (to madauth.com) at the bottom of the dialog. */
   by: 'by',
   /** Accessible name of that link: it opens madauth.com in a new tab. */
@@ -496,6 +498,7 @@ export const de: Strings = {
   close: 'Schließen',
   or: 'oder',
   otherWays: 'Weitere Anmeldemöglichkeiten',
+  otherWaysSignUp: 'Weitere Möglichkeiten, ein Konto zu erstellen',
   by: 'von',
   madauthLink: 'madAuth, öffnet in einem neuen Tab',
   useAccount: (name) => `Mit Ihrem ${name}-Konto anmelden`,

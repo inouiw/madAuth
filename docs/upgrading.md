@@ -1,5 +1,9 @@
 # Upgrading
 
+## To 0.7.9
+
+- **The "Create account" form offers the e-mail link too**, under "Other ways to create an account", when the e-mail link is on (`new EmailLink()` and the server offering it): it signs up a new address as well, and someone who opened the dialog on that form (`showSignInDialog({ view: 'signup' })`) did not see it until now. The row opens the same view as on the sign-in form. New text `otherWaysSignUp`; nothing to change in your code.
+
 ## To 0.7.8
 
 - **New: `emailTexts: 'code-only'`** for `Madauth.initialize`, when your webhook receiver leaves the link out of the confirmation e-mail (`email.send_verification`) and the e-mail sign-in (`email.send_signin_link`) and sends only the 6-digit code. The dialog's texts then ask for the code without mentioning a link, and the e-mail sign-in is called "Email code". It only changes texts; the password reset's keep mentioning the link. Without it nothing changes; another value fails with `invalid_options`. See [E-mails without a link](styling.md#e-mails-without-a-link).
