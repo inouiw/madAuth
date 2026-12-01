@@ -23,6 +23,10 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
   - **Offer an "Explain in more detail" option** alongside the answers (e.g. as an extra option in a multiple-choice question), so the developer can ask for a deeper explanation instead of having to pick an answer or type one. If the question tool's option limit is already used by real alternatives, keep the alternatives and say in the question that answering "explain" asks for more detail. That answer, like any question back, decides nothing: explain the trade-offs in depth, then ask the question again.
   - **Where it helps the decision, research first how similar products or libraries solve it** (e.g. Auth0, Clerk, Keycloak, Better Auth, Supabase Auth, established open-source libraries, platform conventions such as the WebAuthn and OAuth/OIDC specs) and summarize the relevant approaches with links in the question. Skip this for project-internal choices where no outside comparison exists.
 
+### Working independently
+
+When David says "work independently" or "implement this independently", follow the skill `work-independently` (`.claude/skills/work-independently/SKILL.md`) for that task: research each open question and decide it yourself instead of asking, merge the pull request after your review, and end with a summary of every decision taken. The rules above about asking do not apply to that task, except for the steps the skill reserves for David (releases and deploys, breaking changes, credentials, spending, deletions). Never work this way unasked.
+
 ## Repository structure
 
 ```
