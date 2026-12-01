@@ -11,10 +11,10 @@ David asked you to carry the change you are working on to a merged pull request 
 
 Where `AGENTS.md` tells you to ask David (more than one way to implement, unclear requirements, review recommendations that need a decision), do not ask. For each such question:
 
-1. **Research it.** Read the docs, `CONTEXT.md`, the ADRs in `docs/adr/`, the code and its history (`git log`, the pull requests that introduced it), and where an outside comparison exists, how others solve it (Auth0, Clerk, Keycloak, Better Auth, Supabase Auth, the WebAuthn and OAuth/OIDC specs).
+1. **Research it.** Read the docs, `CONTEXT.md` and the ADRs in `docs/adr/` once they exist, the code and its history (`git log`, the pull requests that introduced it), and where an outside comparison exists, how others solve it (Auth0, Clerk, Keycloak, Better Auth, Supabase Auth, the WebAuthn and OAuth/OIDC specs).
 2. **Question what is there.** Do not take the existing implementation or an earlier decision as given. Ask whether it is still the best design for the architecture as a whole; if it is not and changing it belongs to this change, change it.
 3. **Pick the best answer and go on.** Judge from the architecture's point of view: security first, then simplicity, the public API's stability for the apps that use the packages, cost to operate, and how hard the choice is to undo.
-4. **Write the decision down** as you make it: the question, the options you weighed, what you chose and why. Keep the list in the pull request description, under "Decisions"; a decision that fits `docs/adr/` gets its ADR too (`docs/agents/domain.md`).
+4. **Write the decision down** as you make it: the question, the options you weighed, what you chose and why. Keep the list in the pull request description, under "Decisions"; a decision that is hard to reverse and surprising without its context gets an ADR too (`docs/agents/domain.md`).
 
 Overturning an earlier decision of David's or an ADR is allowed, but it must be the first entry in the summary, with what the old decision was and why it no longer holds.
 
