@@ -335,7 +335,7 @@ export const en = {
     /** The chat app's name, from its own document, and the host of its client ID, e.g. `claude.ai`. */
     lead: (name: string, host: string) => `${name} (${host}) asks to:`,
     /** Someone could send the user a link to this page: only a connection they started themselves is one to allow. */
-    warning: (host: string) => `Allow only if you just connected this app on ${host} yourself. It then acts in your name until you disconnect it.`,
+    warning: 'Allow only if you just connected this app yourself. It then acts in your name until you disconnect it.',
     allow: 'Allow',
     deny: 'Cancel',
     returning: (name: string) => `Taking you back to ${name}…`,
@@ -774,7 +774,7 @@ export const de: Strings = {
   consentView: {
     heading: 'Eine App verbinden',
     lead: (name, host) => `${name} (${host}) möchte:`,
-    warning: (host) => `Erlauben Sie es nur, wenn Sie diese App gerade selbst auf ${host} verbunden haben. Sie handelt dann in Ihrem Namen, bis Sie sie trennen.`,
+    warning: 'Erlauben Sie es nur, wenn Sie diese App gerade selbst verbunden haben. Sie handelt dann in Ihrem Namen, bis Sie sie trennen.',
     allow: 'Erlauben',
     deny: 'Abbrechen',
     returning: (name) => `Zurück zu ${name} …`,

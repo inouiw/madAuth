@@ -61,7 +61,7 @@ describe('<madauth-login> and a chat app’s request', () => {
     expect(text('h2')).toBe('Connect an app');
     expect(text('.lead')).toBe('Claude (claude.ai) asks to:');
     expect([...login().shadowRoot!.querySelectorAll('.consent-scopes li')].map((li) => li.textContent)).toEqual(['Read your notes', 'See your e-mail address']);
-    expect(text('.hint')).toContain('on claude.ai yourself');
+    expect(text('.hint')).toContain('connected this app yourself');
     await click('[data-action="allow"]');
     expect(server.requests.at(-1)).toMatchObject({ path: '/auth/consent/approve', body: { id: 'az_1' } });
     expect(await result).toEqual({ isSuccess: true, approved: true });

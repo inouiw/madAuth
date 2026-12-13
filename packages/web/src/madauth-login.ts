@@ -2736,7 +2736,7 @@ export class MadauthLogin extends LitElement {
       <ul class="consent-scopes" part="list">
         ${request.scopes.map((scope) => html`<li>${scope.description}</li>`)}
       </ul>
-      <p class="hint">${v.warning(request.client.host)}</p>
+      <p class="hint">${v.warning}</p>
       <button part="method" class="submit" type="button" data-action="allow" ?disabled=${this.busy} @click=${() => this.decideConsent(true)}>
         <span class="label">${v.allow}</span>
       </button>
