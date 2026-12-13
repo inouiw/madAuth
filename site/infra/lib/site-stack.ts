@@ -166,6 +166,23 @@ function handler(event) {
 }`),
     });
 
+    // Lambda's Function URLs answer a WWW-Authenticate header as x-amzn-remapped-www-authenticate. Clients need the
+    // real one: chat apps find the MCP server's metadata in it, and HTTP Basic clients the realm of the token endpoint.
+    const restoreWwwAuthenticate = new cloudfront.Function(this, 'RestoreWwwAuthenticate', {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(`
+function handler(event) {
+  var response = event.response;
+  var remapped = response.headers['x-amzn-remapped-www-authenticate'];
+  if (remapped) {
+    response.headers['www-authenticate'] = { value: remapped.value };
+    delete response.headers['x-amzn-remapped-www-authenticate'];
+  }
+  return response;
+}`),
+    });
+    const restore = { function: restoreWwwAuthenticate, eventType: cloudfront.FunctionEventType.VIEWER_RESPONSE };
+
     const serverBehavior: cloudfront.BehaviorOptions = {
       origin: new origins.FunctionUrlOrigin(server.functionUrl),
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
@@ -175,7 +192,7 @@ function handler(event) {
       // Function URL only answers to its own host name.
       originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
       // The www redirect applies here too; the function passes the server's paths through otherwise.
-      functionAssociations: [{ function: rewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+      functionAssociations: [{ function: rewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }, restore],
     };
 
     const mcpBehavior: cloudfront.BehaviorOptions = {
@@ -185,6 +202,7 @@ function handler(event) {
       cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
       // The Authorization header and the MCP headers, but not the Host header (see serverBehavior).
       originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      functionAssociations: [restore],
     };
 
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
