@@ -40,6 +40,7 @@ describe('@madauth/web', () => {
         'sessions',
         'setLocale',
         'showAdminDialog',
+        'showConsentDialog',
         'showDeviceApprovalDialog',
         'showManageApiKeysDialog',
         'showManageSignInMethodsDialog',

@@ -660,6 +660,26 @@ export const Madauth = {
     );
   },
 
+  /**
+   * Opens the dialog on a chat app's request for access (Claude, ChatGPT; see "Chat apps and other third-party
+   * clients" in docs/server.md), for the app's consent page: `id` is `madauth_consent` from the page's URL. It shows
+   * the chat app's name with its host and what each scope allows, with Allow and Cancel; a user who isn't signed in,
+   * or whose sign-in is too old to allow, signs in first. The answer sends the browser on with `location.assign`:
+   * to the authorization, which gives the chat app its code, or back to the chat app with `access_denied`. Resolves
+   * with `approved` just before; fails with `cancelled` when the dialog is closed before (the request then waits
+   * until it expires, ten minutes after it came). With `ui: 'custom'` use `Madauth.consent`.
+   */
+  async showConsentDialog(options: { id: string }): Promise<Result<{ approved: boolean }>> {
+    const ready = await dialogReady('showConsentDialog', 'Madauth.consent');
+    if (!ready.isSuccess) return ready;
+    if (typeof options?.id !== 'string' || !options.id) return fail('invalid_options', 'id must be the request’s id, madauth_consent from the page’s URL.');
+    return dialogFlow<Result<{ approved: boolean }>>(
+      (element) => element.openConsent(options.id),
+      { 'madauth-consent-decided': (event) => ok({ approved: event.detail.approved }) },
+      fail('cancelled', 'The dialog was closed.'),
+    );
+  },
+
   async showManageApiKeysDialog(): Promise<Result> {
     const ready = await dialogReady('showManageApiKeysDialog', 'Madauth.apiKeys');
     if (!ready.isSuccess) return ready;
@@ -830,7 +850,7 @@ export const Madauth = {
   admin: createAdminApi(core),
   /** Approving a device's sign-in (a TV, a command-line tool) on a custom screen; the dialog does it with `showDeviceApprovalDialog`. */
   device: createDeviceApi(core),
-  /** The app's consent page for chat apps (Claude, ChatGPT): what one asks for, and the user's answer. */
+  /** The app's consent page for chat apps (Claude, ChatGPT) on a custom screen: what one asks for, and the user's answer; the dialog does it with `showConsentDialog`. */
   consent: createConsentApi(core),
   /** The chat apps the signed-in user connected, and disconnecting one. */
   connections: createConnectionsApi(core),

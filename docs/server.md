@@ -1257,13 +1257,19 @@ await Madauth.admin.setSettings({
 2. madAuth fetches the document (see below) and checks the `redirect_uri` against it; an unknown host, a document that can't be used or a redirect URI it doesn't list get a page with the error (400), never a redirect. A `resource` that isn't allowed answers `invalid_target`, a scope that isn't allowed `invalid_scope`, a scope whose role the user lacks `access_denied`.
 3. Nobody signed in: your app's login page first, as for any application. A user who consented to this client with these scopes (or more) gets the code at once.
 4. Otherwise madAuth keeps the request for ten minutes and sends the browser to your consent page with `?madauth_consent=az_…`. Consenting connects the chat app beyond the session, like making an API key, so it takes a sign-in within the last ten minutes: an older session is ended and the login page signs the user in first, then comes back.
-5. The page reads the request with `Madauth.consent.lookup(id)`: `{ client: { id, name, host, logoUri }, redirectUri, scopes: [{ name, description }], expiresAt }`, the name and logo from the document, the descriptions of your app's scopes from your scopes list. Show the name together with the host (`claude.ai`), and what each scope allows. "Allow" calls `Madauth.consent.approve(id)`, "Cancel" `Madauth.consent.deny(id)`; both answer `{ redirectTo }`, where the page sends the browser: the authorization again, which now gives the code, or the chat app with `error=access_denied`. Only the user who was signed in when the request came reads and answers it, once.
+5. `Madauth.showConsentDialog({ id })` does the rest in madAuth's dialog: the chat app's name with its host and what each scope allows, "Allow" and "Cancel", a sign-in first when nobody is signed in or the sign-in is too old to allow, and on to where madAuth answers. On your own screen, the page reads the request with `Madauth.consent.lookup(id)`: `{ client: { id, name, host, logoUri }, redirectUri, scopes: [{ name, description }], expiresAt }`, the name and logo from the document, the descriptions of your app's scopes from your scopes list. Show the name together with the host (`claude.ai`), and what each scope allows. "Allow" calls `Madauth.consent.approve(id)`, "Cancel" `Madauth.consent.deny(id)`; both answer `{ redirectTo }`, where the page sends the browser: the authorization again, which now gives the code, or the chat app with `error=access_denied`. Only the user who was signed in when the request came reads and answers it, once.
 6. The chat app exchanges the code at the token endpoint (`application/x-www-form-urlencoded`), as a public client (`token_endpoint_auth_method` `none`, no secret) with the PKCE verifier and `resource`. The access token is the usual JWT (`at+jwt`, 15 minutes) with `aud` the resource and `client_id` the client ID URL; the ID token's `aud` is the client ID URL; the refresh token rotates as for every public client (a used one ends the chain; an ended one answers `invalid_grant`). A `resource` at the token endpoint must be the authorization's (`invalid_target`). At each refresh, scopes the admin no longer allows, your app no longer lists or whose role the user lost drop out. A host taken off `hosts` stops its refreshes (`invalid_client`).
 
 `prompt=consent` asks again although the user consented; `prompt=none` answers `consent_required` instead of showing the page.
 
 ```ts
-// /connect: the consent page.
+// /connect: the consent page, in madAuth's dialog.
+const id = new URLSearchParams(location.search).get('madauth_consent');
+if (id) void Madauth.showConsentDialog({ id });
+```
+
+```ts
+// The same on your own screen (ui: 'custom').
 const id = new URLSearchParams(location.search).get('madauth_consent');
 const request = id ? await Madauth.consent.lookup(id) : null;
 if (request?.isSuccess) showConsent(request); // name, host, scopes, Allow / Cancel
