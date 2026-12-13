@@ -118,6 +118,8 @@ function buildServer(opts: McpOptions, token: AccessToken, bearer: string, fetch
     },
     async () => {
       const res = await fetcher(`${opts.issuer}/auth/oidc/userinfo`, { headers: { Authorization: `Bearer ${bearer}` } }).catch(() => null);
+      // 401: the user's sessions ended (a password reset, signing out everywhere): the connection has to start again.
+      if (res?.status === 401) return failure("madAuth no longer accepts this connection's sign-in: reconnect the madAuth demo.");
       if (!res?.ok) return failure('madAuth could not be asked who the user is. Try again later.');
       return text({ ...(await res.json()), scopes, client: token.client_id });
     },

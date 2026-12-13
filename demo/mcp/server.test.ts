@@ -24,11 +24,11 @@ beforeAll(async () => {
       .sign(privateKey);
 });
 
-function setup() {
+function setup(userinfoStatus = 200) {
   const userinfo: string[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     userinfo.push(`${url} ${new Headers(init?.headers).get('authorization')}`);
-    return Response.json({ sub: 'u1', name: 'Grace Hopper', email: 'grace@example.com' });
+    return Response.json({ sub: 'u1', name: 'Grace Hopper', email: 'grace@example.com' }, { status: userinfoStatus });
   }) as typeof fetch;
   const handler = mcpHandler({ issuer: ISSUER, resource: RESOURCE, notes: new MemoryNotes(), keys, fetch: fetcher });
   let id = 0;
@@ -109,6 +109,8 @@ describe('the demo MCP server', () => {
     const answer = JSON.parse((await call(token, 'whoami')).content[0].text);
     expect(answer).toMatchObject({ sub: 'u1', name: 'Grace Hopper', email: 'grace@example.com', scopes: ['openid', 'profile', 'email'] });
     expect(userinfo).toEqual([`${ISSUER}/auth/oidc/userinfo Bearer ${token}`]);
+    const ended = await setup(401).call(token, 'whoami');
+    expect(ended).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('reconnect') }] });
   });
 
   it('M6: other paths are not found', async () => {
