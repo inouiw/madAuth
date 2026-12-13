@@ -410,6 +410,20 @@ A TV or a command-line tool that signs in with madAuth as its [OpenID Connect pr
 - Show the application's name and the code, and tell the user to approve only a sign-in they started on a device of theirs. `Madauth.device.approve(code)` lets the device sign in as the user; `deny(code)` refuses it. Each works once, after `lookup`. `approve` fails with `reauth_required` for a session that has no sign-in time (from before madAuth 0.6): the user signs in again.
 - `verification_uri_complete` brings the user with `?madauth_device=<code>`: read it and look it up without the form.
 
+## Chat apps: `Madauth.consent` and `Madauth.connections`
+
+Claude, ChatGPT and other [third-party clients](server.md#chat-apps-and-other-third-party-clients) ask for the user's consent on your app's consent page, which madAuth sends the browser to with `?madauth_consent=<id>`:
+
+| Method | Resolves to | Errors |
+| --- | --- | --- |
+| `consent.lookup(id)` | `{ id, client: { id, name, host, logoUri }, redirectUri, scopes: [{ name, description }], expiresAt }`: show the name with the host, and each scope's description | `consent_not_found`, `no_session` |
+| `consent.approve(id)` | `{ redirectTo }`: send the browser there (`location.assign`), and it ends at the chat app with its code | `consent_not_found`, `reauth_required` (sign in again, then approve again), `no_session` |
+| `consent.deny(id)` | `{ redirectTo }`: the chat app with `error=access_denied` | `consent_not_found`, `no_session` |
+| `connections.list()` | `{ connections: [{ id, clientId, name, host, scopes, createdAt, lastUsedAt }] }`: the chat apps the user connected, oldest first | `no_session` |
+| `connections.revoke(id)` | — (the chat app's refresh tokens and the consent end; it asks again next time) | `connection_not_found`, `no_session` |
+
+A request works for ten minutes and is answered once, only by the user who was signed in when it came.
+
 ## Tokens for a native app: `Madauth.tokens`
 
 A native app on a cross-site origin, where the madAuth server's cookies don't arrive, signs in as a registered application of the [OpenID Connect provider](server.md#native-apps) and gets tokens: `Madauth.tokens.nonce({ clientId })` for Google's or Apple's sign-in, `exchange({ clientId, credential })` with the Google ID token or the Apple identity token (for Apple's, with `name` and `authorizationCode` as for [`Madauth.apple.signIn`](#apple-madauthapple)) for `{ accessToken, idToken, refreshToken, expiresIn, scope }`, and `refresh({ clientId, refreshToken })` later. `exchange` fails with `interaction_required` when the sign-in needs a second factor or a setup: finish it through the authorization code flow in the system browser. None of these calls use cookies or `Madauth.currentUser`; `initialize` is still needed for the server URL.

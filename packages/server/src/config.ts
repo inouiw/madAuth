@@ -90,6 +90,10 @@ export interface MadauthConfig {
   scopesFetch?: typeof fetch;
   /** Fetches what OpenID Connect providers publish and answer (discovery, keys, tokens, userinfo); for tests. Default: `fetch`. */
   oidcFetch?: typeof fetch;
+  /** Test hook: the fetch that reads third-party clients' metadata documents. Default: `fetch`. */
+  clientMetadataFetch?: typeof fetch;
+  /** Test hook: resolves a metadata document's host to its addresses, checked before the fetch. Default: DNS. */
+  clientMetadataResolve?: (host: string) => Promise<string[]>;
 }
 
 /** Whether the webhook sends the e-mails that confirm an address (`email.send_verification`), so people can sign up with one. */

@@ -150,6 +150,22 @@
             <button type="button" data-call="setUpPasskey" hidden>Madauth.showSetUpPasskeyDialog()</button>
           </p>
         </div>
+        <!-- A chat app (Claude, ChatGPT) asks for access to the app's MCP server: madAuth sends the browser here with madauth_consent; Madauth.consent reads and answers the request. -->
+        <div id="consent" class="authenticator" hidden>
+          <span class="caption">Connect a chat app</span>
+          <p id="consent-lead"></p>
+          <ul id="consent-scopes"></ul>
+          <p class="buttons">
+            <button type="button" id="consent-allow">Allow <code>Madauth.consent.approve(id)</code></button>
+            <button type="button" id="consent-deny">Cancel <code>Madauth.consent.deny(id)</code></button>
+          </p>
+        </div>
+        <!-- The chat apps the user connected (Madauth.connections.list()); Disconnect calls Madauth.connections.revoke(id). -->
+        <div class="authenticator connections">
+          <span class="caption">Connected chat apps</span>
+          <p id="connections-status"></p>
+          <ul id="connections-list"></ul>
+        </div>
         <button id="sign-out" type="button">Sign out</button>
       </section>
 

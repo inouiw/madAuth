@@ -1,5 +1,14 @@
 # Upgrading
 
+## To 0.7.10
+
+- **New: chat apps (Claude, ChatGPT) as clients of the OpenID Connect provider,** for your app's MCP server. They identify themselves with a client ID metadata document instead of being registered; an admin allows their hosts, the resources (your MCP server's URL, the access tokens' `aud`), the scopes they may get and your consent page with `Madauth.admin.setSettings({ thirdPartyClients: { hosts, resources, scopes, consentUrl } })`. Your consent page uses `Madauth.consent.lookup(id)`, `approve(id)` and `deny(id)`; users list and end their connections with `Madauth.connections.list()` and `revoke(id)`. Nothing changes until an admin sets it. See [Chat apps and other third-party clients](server.md#chat-apps-and-other-third-party-clients) and [Third-party client security](third-party-client-security.md).
+- **The discovery document** is cached for five minutes instead of an hour, and is also served at `/.well-known/oauth-authorization-server` (RFC 8414). Your app's origin passes `/.well-known` on to madAuth already. With third-party clients allowed it adds `client_id_metadata_document_supported: true` and their scopes to `scopes_supported`.
+- **Registered applications don't change:** their access tokens stay for their client ID, and a `resource` parameter is not looked at.
+- **Fixed: `setSettings({ loginUrl: null })`** answered `null` but kept the login page set before; it now goes back to the issuer's `/`.
+- **New error codes** in `@madauth/web`: `consent_not_found` and `connection_not_found`. `Settings` has `thirdPartyClients`.
+- **Schema version 18:** `oidcCode.resource`, `oidcRefreshToken.resource` and the new models `oidcConsent` and `oidcAuthorization`. SQLite and Postgres upgrade themselves, DynamoDB needs nothing; for your own SQL tables run `npx @madauth/server schema --dialect <yours> --from 17` and apply it before you deploy. Once Postgres was upgraded, an older madAuth refuses the database, so a rollback needs the schema rolled back too.
+
 ## To 0.7.9
 
 - **The "Create account" form offers the e-mail link too**, under "Other ways to create an account", when the e-mail link is on (`new EmailLink()` and the server offering it): it signs up a new address as well, and someone who opened the dialog on that form (`showSignInDialog({ view: 'signup' })`) did not see it until now. The row opens the same view as on the sign-in form. New text `otherWaysSignUp`; nothing to change in your code.

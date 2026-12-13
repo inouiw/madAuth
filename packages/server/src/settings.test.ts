@@ -275,6 +275,7 @@ describe('switching sign-in methods off and on', () => {
     expect(await off.json()).toEqual({
       password: { minLength: 8, minScore: 2 },
       loginUrl: null,
+      thirdPartyClients: null,
       methods: {
         google: { configured: true, enabled: true, allowAsSignInMethod: true, secondFactor: 'none' },
         github: { configured: false, enabled: false, allowAsSignInMethod: false, secondFactor: 'none' },

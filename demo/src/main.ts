@@ -90,6 +90,56 @@ Madauth.onAuthStateChanged((user) => {
 const deviceCode = new URLSearchParams(location.search).get('madauth_device');
 if (deviceCode) void Madauth.showDeviceApprovalDialog({ code: deviceCode });
 
+// And it is the consent page for chat apps (Claude, ChatGPT) that connect to the app's MCP server: madAuth sends
+// people here with `madauth_consent`, the request that waits for their answer (see "Chat apps and other third-party
+// clients" in docs/server.md). Nobody signed in: the dialog first.
+const consentId = new URLSearchParams(location.search).get('madauth_consent');
+Madauth.onAuthStateChanged((user) => {
+  if (consentId && !user) void Madauth.showSignInDialog();
+});
+
+async function showConsent(user: MadauthUser): Promise<void> {
+  if (!consentId) return;
+  const request = await Madauth.consent.lookup(consentId);
+  if (Madauth.currentUser?.id !== user.id) return;
+  $('#consent').hidden = false;
+  $('#consent-allow').hidden = $('#consent-deny').hidden = !request.isSuccess;
+  if (!request.isSuccess) {
+    $('#consent-lead').textContent = request.error.message;
+    return;
+  }
+  // The name comes from the chat app's own document, so the host it came from is shown with it.
+  $('#consent-lead').textContent = `${request.client.name} (${request.client.host}) asks to:`;
+  $('#consent-scopes').replaceChildren(...request.scopes.map((scope) => Object.assign(document.createElement('li'), { textContent: scope.description })));
+}
+
+async function answerConsent(allow: boolean): Promise<void> {
+  const result = allow ? await Madauth.consent.approve(consentId!) : await Madauth.consent.deny(consentId!);
+  if (result.isSuccess) return location.assign(result.redirectTo);
+  // Consenting takes a recent sign-in: the dialog, then Allow again.
+  if (result.error.code === 'reauth_required') void Madauth.showSignInDialog();
+  $('#consent-lead').textContent = result.error.message;
+}
+$('#consent-allow').addEventListener('click', () => void answerConsent(true));
+$('#consent-deny').addEventListener('click', () => void answerConsent(false));
+
+async function refreshConnections(user: MadauthUser): Promise<void> {
+  const result = await Madauth.connections.list();
+  if (Madauth.currentUser?.id !== user.id) return;
+  const connections = result.isSuccess ? result.connections : [];
+  $('#connections-status').textContent = !result.isSuccess ? result.error.message : connections.length ? '' : 'None.';
+  const day = (ms: number) => new Date(ms).toLocaleDateString();
+  $('#connections-list').replaceChildren(
+    ...connections.map((connection) => {
+      const item = Object.assign(document.createElement('li'), { textContent: `${connection.name} (${connection.host}), since ${day(connection.createdAt)}, last used ${day(connection.lastUsedAt)} ` });
+      const disconnect = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Disconnect' });
+      disconnect.addEventListener('click', () => void Madauth.connections.revoke(connection.id).then(() => refreshConnections(user)));
+      item.append(disconnect);
+      return item;
+    }),
+  );
+}
+
 $('#sign-in').addEventListener('click', () => void Madauth.showSignInDialog());
 $('#sign-out').addEventListener('click', () => void Madauth.signOut());
 
@@ -119,6 +169,8 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
     showPhone(false, false);
     settingsLoadedFor = undefined;
     showSettings(null);
+    $('#consent').hidden = true;
+    $('#connections-list').replaceChildren();
     return;
   }
   $('#last-response').hidden = true;
@@ -130,6 +182,8 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
   void refreshAuthenticator();
   void refreshPhone();
   void refreshMethods();
+  void refreshConnections(user);
+  void showConsent(user);
   // An admin sees the server's settings in the controls before they can send them back.
   if (isAdmin(user) && settingsLoadedFor !== user.id) {
     settingsLoadedFor = user.id;

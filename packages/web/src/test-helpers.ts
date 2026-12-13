@@ -163,6 +163,10 @@ export interface FakeServer {
   devices: { code: string; client: { id: string; name: string }; scope: string[]; expiresAt: number; boundTo?: string; decided?: 'approved' | 'denied' }[];
   /** Whether the user typed too many wrong device codes. */
   deviceLookupBlocked: boolean;
+  /** Chat apps' authorizations waiting for the user's consent, by id. */
+  consents: { id: string; userId: string; client: { id: string; name: string; host: string; logoUri: string | null }; redirectUri: string; scopes: { name: string; description: string }[]; expiresAt: number }[];
+  /** The chat apps users connected. */
+  connections: { id: string; userId: string; clientId: string; name: string; host: string; scopes: string[]; createdAt: number; lastUsedAt: number }[];
 }
 
 /** Sets or clears the cookie in which the real server tells when the session expires. */
@@ -228,6 +232,8 @@ export function fakeServer(): FakeServer {
     clients: [],
     devices: [],
     deviceLookupBlocked: false,
+    consents: [],
+    connections: [],
   };
   const mask = (phone: string) => `${phone.slice(0, 3)} ${'•'.repeat(Math.max(0, phone.length - 5))} ${phone.slice(-2)}`;
   const normalizePhone = (value: unknown) => {
@@ -954,6 +960,33 @@ export function fakeServer(): FakeServer {
         }
         if (!request.boundTo) return invalid();
         request.decided = action === 'approve' ? 'approved' : 'denied';
+        return json({});
+      }
+      // A chat app's request on the consent page: only the user it waits for reads and answers it, once.
+      case 'POST /auth/consent/lookup':
+      case 'POST /auth/consent/approve':
+      case 'POST /auth/consent/deny': {
+        if (!server.user) return json({ error: 'no_session' }, 401);
+        const action = url.pathname.split('/').at(-1);
+        const index = server.consents.findIndex((c) => c.id === (body as { id?: unknown }).id && c.userId === server.user!.id);
+        if (index < 0) return json({ error: 'consent_not_found', message: 'unknown' }, 404);
+        const { userId: _, ...request } = server.consents[index];
+        if (action === 'lookup') return json(request);
+        if (action === 'approve' && server.staleSignIn) return json({ error: 'reauth_required', message: 'sign in again' }, 401);
+        server.consents.splice(index, 1);
+        if (action === 'deny') return json({ redirectTo: `${request.redirectUri}?error=access_denied&iss=${encodeURIComponent(SERVER)}` });
+        server.connections.push({ id: `con_${request.id}`, userId: server.user.id, clientId: request.client.id, name: request.client.name, host: request.client.host, scopes: request.scopes.map((s) => s.name), createdAt: 1, lastUsedAt: 1 });
+        return json({ redirectTo: `${SERVER}/auth/oidc/authorize?client_id=${encodeURIComponent(request.client.id)}` });
+      }
+      case 'GET /auth/connections': {
+        if (!server.user) return json({ error: 'no_session' }, 401);
+        return json({ connections: server.connections.filter((c) => c.userId === server.user!.id).map(({ userId: _, ...c }) => c) });
+      }
+      case 'POST /auth/connections/revoke': {
+        if (!server.user) return json({ error: 'no_session' }, 401);
+        const index = server.connections.findIndex((c) => c.id === (body as { id?: unknown }).id && c.userId === server.user!.id);
+        if (index < 0) return json({ error: 'connection_not_found', message: 'gone' }, 404);
+        server.connections.splice(index, 1);
         return json({});
       }
       // The OpenID Connect clients: a confidential one's secret shows when it is added or gets a new one.

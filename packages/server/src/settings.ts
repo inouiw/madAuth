@@ -302,23 +302,32 @@ export class Settings {
    * `updatedBy` is the address of the admin, or null when madAuth changes it by itself.
    */
   async change<T>(id: string, apply: (current: T | undefined) => T | null, updatedBy: string | null): Promise<T | null> {
+    const written = await this.write<T>(id, (current) => {
+      const next = apply(current);
+      return next === null ? null : { next };
+    }, updatedBy);
+    return written ? written.next : null;
+  }
+
+  /** Replaces the setting; `null` is stored as a value too (e.g. `loginUrl: null`, back to the issuer's `/`). */
+  async set(id: string, value: unknown, updatedBy: string | null): Promise<void> {
+    await this.write(id, () => ({ next: value }), updatedBy);
+  }
+
+  /** {@link change}, with the new value wrapped, so that null can be one; `apply` refuses with null. */
+  private async write<T>(id: string, apply: (current: T | undefined) => { next: T } | null, updatedBy: string | null): Promise<{ next: T } | null> {
     for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
       const { json, value } = await this.read<T>(id);
-      const next = apply(value);
-      if (next === null) return null;
-      const patch: Row = { value: JSON.stringify(next), updatedAt: Date.now(), updatedBy };
+      const wrapped = apply(value);
+      if (wrapped === null) return null;
+      const patch: Row = { value: JSON.stringify(wrapped.next), updatedAt: Date.now(), updatedBy };
       const written =
         json === undefined
           ? await this.store.create('setting', { id, ...patch })
           : (await this.store.update('setting', { id, value: json }, patch)) === 1;
-      if (written) return next;
+      if (written) return wrapped;
     }
     throw new Error(`Setting "${id}" kept changing; try again.`);
-  }
-
-  /** Replaces the setting. */
-  async set(id: string, value: unknown, updatedBy: string | null): Promise<void> {
-    await this.change(id, () => value, updatedBy);
   }
 
   /**

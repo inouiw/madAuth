@@ -29,6 +29,9 @@ function columnType(dialect: SqlDialect, def: FieldDef): string {
 
 /** The client model as version 12 created it: without `deviceFlow` (version 13) and `tokenExchange` (version 14). */
 const { deviceFlow: _deviceFlow, tokenExchange: _tokenExchange, idTokenAlg: _idTokenAlg, ...oidcClientFieldsV12 } = madauthSchema.models.oidcClient.fields;
+/** The codes and refresh tokens as version 12 created them: without `resource` (version 18). */
+const { resource: _codeResource, ...oidcCodeFieldsV12 } = madauthSchema.models.oidcCode.fields;
+const { resource: _refreshResource, ...oidcRefreshTokenFieldsV12 } = madauthSchema.models.oidcRefreshToken.fields;
 
 /** What each schema version after the first one added, as SQL for tables created by an older version. */
 const upgrades: { version: number; sql: (dialect: SqlDialect) => string }[] = [
@@ -127,7 +130,7 @@ const upgrades: { version: number; sql: (dialect: SqlDialect) => string }[] = [
     sql: (dialect) =>
       createTablesSql(dialect, {
         version: 12,
-        models: { oidcClient: { fields: oidcClientFieldsV12 }, oidcCode: madauthSchema.models.oidcCode, oidcRefreshToken: madauthSchema.models.oidcRefreshToken },
+        models: { oidcClient: { fields: oidcClientFieldsV12 }, oidcCode: { fields: oidcCodeFieldsV12 }, oidcRefreshToken: { fields: oidcRefreshTokenFieldsV12 } },
       }),
   },
   {
@@ -167,6 +170,17 @@ const upgrades: { version: number; sql: (dialect: SqlDialect) => string }[] = [
       [
         `ALTER TABLE ${tableName('user')} ADD COLUMN ${columnName('codesLockedUntil')} ${columnType(dialect, madauthSchema.models.user.fields.codesLockedUntil)};`,
         `ALTER TABLE ${tableName('user')} ADD COLUMN ${columnName('codeLocks')} ${columnType(dialect, madauthSchema.models.user.fields.codeLocks)};`,
+      ].join('\n'),
+  },
+  {
+    // Chat apps and other third-party clients: the resource of the codes' and refresh tokens' access tokens, the
+    // users' consents and the authorizations that wait for one.
+    version: 18,
+    sql: (dialect) =>
+      [
+        `ALTER TABLE ${tableName('oidcCode')} ADD COLUMN ${columnName('resource')} ${columnType(dialect, madauthSchema.models.oidcCode.fields.resource)};`,
+        `ALTER TABLE ${tableName('oidcRefreshToken')} ADD COLUMN ${columnName('resource')} ${columnType(dialect, madauthSchema.models.oidcRefreshToken.fields.resource)};`,
+        createTablesSql(dialect, { version: 18, models: { oidcConsent: madauthSchema.models.oidcConsent, oidcAuthorization: madauthSchema.models.oidcAuthorization } }),
       ].join('\n'),
   },
 ];
