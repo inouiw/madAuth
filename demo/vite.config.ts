@@ -3,6 +3,8 @@ import { defineConfig } from 'vite';
 
 // The madAuth server (npm run dev:server). Proxying keeps it on the demo's origin, so its cookies are first-party.
 const madauthServer = process.env.MADAUTH_SERVER ?? 'http://localhost:8787';
+// The demo MCP server (npm run dev:mcp), for chat apps: its resource is http://localhost:3000/mcp.
+const mcpServer = process.env.MCP_SERVER ?? 'http://localhost:8791';
 
 export default defineConfig({
   // The path the demo is served under, e.g. DEMO_BASE=/demo/ on madauth.com. The page links are relative.
@@ -30,6 +32,9 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     proxy: {
+      // Before /.well-known, which is madAuth's: the first match wins.
+      '/.well-known/oauth-protected-resource': mcpServer,
+      '/mcp': mcpServer,
       '/auth': madauthServer,
       '/.well-known': madauthServer,
     },

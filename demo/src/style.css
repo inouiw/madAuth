@@ -262,10 +262,20 @@ code {
   background: light-dark(#e8e9eb, #3d4045);
 }
 
-.google-flow .hint {
+.google-flow .hint,
+.connections .hint {
   margin: 0;
   font-size: 0.8125rem;
   color: light-dark(#5c6066, #a6a9af);
+}
+
+/* A sentence, not the grid of #account p. */
+#account .connections .hint {
+  display: block;
+}
+
+.connections .hint code {
+  overflow-wrap: anywhere;
 }
 
 .note {

@@ -1,6 +1,7 @@
 import { EMAIL_LINK_EVENTS, MadAuthServer, lambdaBundling } from '@madauth/deploy-aws';
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import type * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
@@ -38,7 +39,9 @@ export interface SiteProps extends StackProps {
 
 /**
  * madauth.com: the landing page (site/dist) at /, the demo (demo/dist) at /demo/, and the demo's madAuth server
- * at /auth/* and /.well-known/*, all on one origin, so madAuth's cookies are first-party.
+ * at /auth/* and /.well-known/*, all on one origin, so madAuth's cookies are first-party. The demo's MCP server
+ * (demo/mcp), which Claude and ChatGPT connect to, is at /demo/mcp, with its metadata at
+ * /.well-known/oauth-protected-resource/demo/mcp.
  */
 export class SiteStack extends Stack {
   constructor(scope: Construct, id: string, props: SiteProps) {
@@ -102,6 +105,37 @@ export class SiteStack extends Stack {
     });
     mailer.addEnvironment('MADAUTH_ROLE_ARN', server.role.roleArn);
 
+    // The demo's MCP server, for chat apps, and its notes. A note goes 30 days after it was written (DynamoDB's TTL).
+    const notes = new dynamodb.TableV2(this, 'DemoNotes', {
+      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'id', type: dynamodb.AttributeType.STRING },
+      billing: dynamodb.Billing.onDemand(),
+      timeToLiveAttribute: 'ttl',
+      // Demo data with a 30-day life.
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const mcp = new nodejs.NodejsFunction(this, 'DemoMcp', {
+      entry: join(repoRoot, 'demo/mcp/lambda.ts'),
+      // Bundled from the repository's workspaces (npm ci at the root), where the demo's dependencies are.
+      projectRoot: repoRoot,
+      depsLockFilePath: join(repoRoot, 'package-lock.json'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      environment: { MADAUTH_ISSUER: origin, MCP_RESOURCE: `${origin}/demo/mcp`, NOTES_TABLE: notes.tableName },
+      logGroup: new logs.LogGroup(this, 'DemoMcpLogs', {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+      bundling: lambdaBundling,
+    });
+    // Exactly what demo/mcp/notes.ts uses.
+    notes.grant(mcp, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:DeleteItem');
+    // Public: the server checks each call's madAuth access token itself.
+    const mcpUrl = mcp.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
+
     // The static files: site/dist at the root, demo/dist under demo/.
     const bucket = new s3.Bucket(this, 'Files', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -144,6 +178,15 @@ function handler(event) {
       functionAssociations: [{ function: rewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
     };
 
+    const mcpBehavior: cloudfront.BehaviorOptions = {
+      origin: new origins.FunctionUrlOrigin(mcpUrl),
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+      // The Authorization header and the MCP headers, but not the Host header (see serverBehavior).
+      originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+    };
+
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       domainNames: [domain, `www.${domain}`],
       certificate: props.certificate,
@@ -156,7 +199,10 @@ function handler(event) {
         responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
         functionAssociations: [{ function: rewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
+      // CloudFront takes the first pattern that matches: the MCP server's metadata before madAuth's /.well-known/*.
       additionalBehaviors: {
+        '/demo/mcp': mcpBehavior,
+        '/.well-known/oauth-protected-resource/*': mcpBehavior,
         '/auth/*': serverBehavior,
         '/.well-known/*': serverBehavior,
       },

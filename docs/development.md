@@ -50,6 +50,12 @@ In a third terminal, start the demo at http://localhost:3000 (it proxies `/auth`
 npm run dev
 ```
 
+For the demo's MCP server, which chat apps connect to (`http://localhost:3000/mcp`, see [the demo's README](../demo/README.md#chat-apps)), start it in a fourth terminal:
+
+```bash
+npm run dev:mcp
+```
+
 The admin API needs the role `admin`, which the public demo at madauth.com gives to nobody: an admin could change every visitor's claims and switch sign-in methods off for everyone. Here you give it to yourself: set `INITIAL_ADMIN_EMAIL` in `packages/server/.env` to your address, start the server again, and sign in with that address (see [The first admin](server.md#the-first-admin)).
 
 ## Building and testing

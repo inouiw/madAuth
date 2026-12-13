@@ -163,6 +163,8 @@
         <!-- The chat apps the user connected (Madauth.connections.list()); Disconnect calls Madauth.connections.revoke(id). -->
         <div class="authenticator connections">
           <span class="caption">Connected chat apps</span>
+          <!-- The demo's MCP server (demo/mcp): its URL, filled in by src/main.ts, is what a chat app connects to. -->
+          <p class="hint">Add <code id="mcp-url"></code> as a custom connector in Claude or ChatGPT: it signs in here and lists, adds and deletes your notes.</p>
           <p id="connections-status"></p>
           <ul id="connections-list"></ul>
         </div>

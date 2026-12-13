@@ -40,6 +40,15 @@
       "port": 8787
     },
     {
+      "name": "mcp",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:mcp"
+      ],
+      "port": 8791
+    },
+    {
       "name": "webhooks",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

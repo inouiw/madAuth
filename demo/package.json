@@ -5,18 +5,26 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev:mcp": "tsx watch mcp/dev.ts",
+    "build": "tsc --noEmit && tsc --noEmit -p mcp && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p mcp",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
     "@fontsource-variable/public-sans": "^5.3.0",
-    "@madauth/web": "*"
+    "@hono/node-server": "^2.1.11",
+    "@madauth/web": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.13.12",
+    "jose": "^6.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
     "happy-dom": "^20.14.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2",
     "vite": "^7.1.7",
     "vitest": "^5.0.3"
