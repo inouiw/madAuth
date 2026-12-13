@@ -5,7 +5,7 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'mcp/**/*.test.ts'],
       environment: 'happy-dom',
       environmentOptions: {
         happyDOM: {

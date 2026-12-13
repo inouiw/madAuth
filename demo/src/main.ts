@@ -123,7 +123,11 @@ async function answerConsent(allow: boolean): Promise<void> {
 $('#consent-allow').addEventListener('click', () => void answerConsent(true));
 $('#consent-deny').addEventListener('click', () => void answerConsent(false));
 
+/** The demo's MCP server, for chat apps: next to the demo, e.g. https://madauth.com/demo/mcp. */
+const mcpUrl = new URL('mcp', new URL(import.meta.env.BASE_URL, location.origin)).href;
+
 async function refreshConnections(user: MadauthUser): Promise<void> {
+  $('#mcp-url').textContent = mcpUrl;
   const result = await Madauth.connections.list();
   if (Madauth.currentUser?.id !== user.id) return;
   const connections = result.isSuccess ? result.connections : [];

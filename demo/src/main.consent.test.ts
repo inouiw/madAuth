@@ -49,6 +49,7 @@ it('shows what the chat app asks for, with its host, and the connected chat apps
   await expect.poll(() => document.querySelector('#consent-lead')?.textContent).toBe('ChatGPT (chatgpt.com) asks to:');
   expect([...document.querySelectorAll('#consent-scopes li')].map((li) => li.textContent)).toEqual(['Know who you are', 'Read your notes']);
   await expect.poll(() => document.querySelector('#connections-list li')?.textContent).toContain('Claude (claude.ai)');
+  expect(document.querySelector('#mcp-url')?.textContent).toBe('http://localhost:3000/mcp');
 });
 
 it('answers Allow, and an old sign-in asks for a new one', async () => {
