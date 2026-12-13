@@ -92,36 +92,9 @@ if (deviceCode) void Madauth.showDeviceApprovalDialog({ code: deviceCode });
 
 // And it is the consent page for chat apps (Claude, ChatGPT) that connect to the app's MCP server: madAuth sends
 // people here with `madauth_consent`, the request that waits for their answer (see "Chat apps and other third-party
-// clients" in docs/server.md). Nobody signed in: the dialog first.
+// clients" in docs/server.md). The dialog signs the user in first if needed, and sends the browser on with the answer.
 const consentId = new URLSearchParams(location.search).get('madauth_consent');
-Madauth.onAuthStateChanged((user) => {
-  if (consentId && !user) void Madauth.showSignInDialog();
-});
-
-async function showConsent(user: MadauthUser): Promise<void> {
-  if (!consentId) return;
-  const request = await Madauth.consent.lookup(consentId);
-  if (Madauth.currentUser?.id !== user.id) return;
-  $('#consent').hidden = false;
-  $('#consent-allow').hidden = $('#consent-deny').hidden = !request.isSuccess;
-  if (!request.isSuccess) {
-    $('#consent-lead').textContent = request.error.message;
-    return;
-  }
-  // The name comes from the chat app's own document, so the host it came from is shown with it.
-  $('#consent-lead').textContent = `${request.client.name} (${request.client.host}) asks to:`;
-  $('#consent-scopes').replaceChildren(...request.scopes.map((scope) => Object.assign(document.createElement('li'), { textContent: scope.description })));
-}
-
-async function answerConsent(allow: boolean): Promise<void> {
-  const result = allow ? await Madauth.consent.approve(consentId!) : await Madauth.consent.deny(consentId!);
-  if (result.isSuccess) return location.assign(result.redirectTo);
-  // Consenting takes a recent sign-in: the dialog, then Allow again.
-  if (result.error.code === 'reauth_required') void Madauth.showSignInDialog();
-  $('#consent-lead').textContent = result.error.message;
-}
-$('#consent-allow').addEventListener('click', () => void answerConsent(true));
-$('#consent-deny').addEventListener('click', () => void answerConsent(false));
+if (consentId) void Madauth.showConsentDialog({ id: consentId });
 
 /** The demo's MCP server, for chat apps: next to the demo, e.g. https://madauth.com/demo/mcp. */
 const mcpUrl = new URL('mcp', new URL(import.meta.env.BASE_URL, location.origin)).href;
@@ -173,7 +146,6 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
     showPhone(false, false);
     settingsLoadedFor = undefined;
     showSettings(null);
-    $('#consent').hidden = true;
     $('#connections-list').replaceChildren();
     return;
   }
@@ -187,7 +159,6 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
   void refreshPhone();
   void refreshMethods();
   void refreshConnections(user);
-  void showConsent(user);
   // An admin sees the server's settings in the controls before they can send them back.
   if (isAdmin(user) && settingsLoadedFor !== user.id) {
     settingsLoadedFor = user.id;

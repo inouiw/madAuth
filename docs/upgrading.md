@@ -1,5 +1,9 @@
 # Upgrading
 
+## To 0.7.11
+
+- **New: `Madauth.showConsentDialog({ id })`,** your app's consent page for chat apps in madAuth's dialog: with `id` from `madauth_consent`, it shows who asks (the name with its host) and what each scope allows, signs the user in first when needed, and sends the browser on with the answer. It resolves with `{ approved }`; the event `madauth-consent-decided` carries the chat app and `redirectTo`. A consent page built on `Madauth.consent` keeps working. New texts `consentView`.
+
 ## To 0.7.10
 
 - **New: chat apps (Claude, ChatGPT) as clients of the OpenID Connect provider,** for your app's MCP server. They identify themselves with a client ID metadata document instead of being registered; an admin allows their hosts, the resources (your MCP server's URL, the access tokens' `aud`), the scopes they may get and your consent page with `Madauth.admin.setSettings({ thirdPartyClients: { hosts, resources, scopes, consentUrl } })`. Your consent page uses `Madauth.consent.lookup(id)`, `approve(id)` and `deny(id)`; users list and end their connections with `Madauth.connections.list()` and `revoke(id)`. Nothing changes until an admin sets it. See [Chat apps and other third-party clients](server.md#chat-apps-and-other-third-party-clients) and [Third-party client security](third-party-client-security.md).

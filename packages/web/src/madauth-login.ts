@@ -19,6 +19,7 @@ import type { SignInMethodInfo } from './scopes/methods.js';
 import type { NewProvider, OidcPreset, ProviderChanges, ProviderInfo, ProviderKind, Settings } from './scopes/admin.js';
 import type { ApiKeyInfo, ApiKeyScope } from './scopes/api-keys.js';
 import type { SessionInfo } from './scopes/sessions.js';
+import type { ConsentRequest } from './scopes/connections.js';
 import type { DeviceRequest } from './scopes/device.js';
 import type { PasskeyInfo } from './scopes/passkey.js';
 import { pendingStepOf, secondStepOf, type PendingStep, type SecondFactorPolicy } from './providers/provider.js';
@@ -55,6 +56,15 @@ export interface DeviceDecidedDetail {
   approved: boolean;
   /** The application on the device. */
   client: { id: string; name: string };
+}
+
+/** `madauth-consent-decided`: the user allowed or cancelled a chat app's request in the dialog of `Madauth.showConsentDialog()`; the browser goes on to `redirectTo` next. */
+export interface ConsentDecidedDetail {
+  approved: boolean;
+  /** The chat app, as its metadata document names it, and the host of its client ID. */
+  client: { id: string; name: string; host: string };
+  /** Where the dialog sends the browser: the authorization again, or the chat app with `error=access_denied`. */
+  redirectTo: string;
 }
 
 /** `madauth-sms-failed`: the setup opened by `Madauth.showSetUpSmsDialog()` can't go on. */
@@ -102,6 +112,8 @@ type View =
   | 'device-code'
   | 'device-approve'
   | 'device-done'
+  | 'consent'
+  | 'consent-done'
   | 'admin-providers'
   | 'admin-add'
   | 'admin-provider'
@@ -121,6 +133,7 @@ const changeViews = [
   'api-key-create',
   'device-code',
   'device-approve',
+  'consent',
   'authenticator-setup',
   'sms-setup',
   'sms-code',
@@ -442,6 +455,7 @@ export class MadauthLogin extends LitElement {
     removal: { state: true },
     deviceRequest: { state: true },
     deviceDecision: { state: true },
+    consentRequest: { state: true },
   };
 
   /** Title shown at the top of the dialog. Default: "Sign in" in the dialog's language. */
@@ -545,6 +559,9 @@ export class MadauthLogin extends LitElement {
   private deviceCode = '';
   private deviceRequest?: DeviceRequest;
   private deviceDecision?: 'approved' | 'denied';
+  /** The chat app's request: its id from the page's URL, and what it asks for once looked up. */
+  private consentId = '';
+  private consentRequest?: ConsentRequest;
   /** The passkey's setup or the app's was started from the methods view: it goes back there after. */
   private fromMethods = false;
   /** The signed-in user's app, in its view: how many recovery codes are left; undefined while loading, null if it couldn't be read. */
@@ -765,6 +782,29 @@ export class MadauthLogin extends LitElement {
   }
 
   /**
+   * Opens the dialog on a chat app's request for access (`madauth_consent` in the page's URL): who asks, what each
+   * scope allows, Allow or Cancel, then on to where madAuth answers. A user who isn't signed in signs in first.
+   * Usually called through `Madauth.showConsentDialog()`.
+   */
+  async openConsent(id: string): Promise<void> {
+    this.setupForSignIn = false;
+    this.consentId = id;
+    this.consentRequest = undefined;
+    if (Madauth.currentUser) this.view = 'consent';
+    else {
+      // The sign-in, which comes back here once done.
+      this.view = 'signin';
+      this.reauthThen = 'consent';
+    }
+    const ready = await this.show();
+    if (!ready.isSuccess) {
+      this.showError(ready.error);
+      return;
+    }
+    if (this.view === 'consent') await this.lookupConsent();
+  }
+
+  /**
    * Opens the dialog on the signed-in user's API keys. Usually called through
    * `Madauth.showManageApiKeysDialog()`, which resolves when the dialog is closed.
    */
@@ -932,6 +972,7 @@ export class MadauthLogin extends LitElement {
     else if (then === 'authenticator-manage') this.openAppManage();
     else if (then === 'api-key-create') void this.startApiKeyCreate();
     else if (then === 'device-code') void this.startDevice();
+    else if (then === 'consent') void this.startConsent();
     // The setup starts again: its first step is what needed the sign-in.
     else if (then === 'authenticator-setup') {
       this.goTo('authenticator-setup');
@@ -1212,6 +1253,9 @@ export class MadauthLogin extends LitElement {
       case 'device-approve':
       case 'device-done':
         return s.deviceView.heading;
+      case 'consent':
+      case 'consent-done':
+        return s.consentView.heading;
       case 'api-key-create':
         return s.apiKeyCreate.heading;
       case 'api-key-created':
@@ -1267,6 +1311,7 @@ export class MadauthLogin extends LitElement {
     if (error.code === 'reauth_required' && this.view === 'api-key-create') return s.apiKeyCreate.reauth;
     if (error.code === 'reauth_required' && this.view === 'methods' && this.sessionError) return s.methodsView.sessions.reauth;
     if (error.code === 'reauth_required' && this.view.startsWith('admin-')) return s.adminView.reauth;
+    if (error.code === 'reauth_required' && this.view === 'consent') return s.consentView.reauth;
     // What the server found wrong with a provider or the settings, for the admin: its message says what to change.
     if ((error.code === 'invalid_provider' || error.code === 'invalid_settings') && this.view.startsWith('admin-')) return error.message;
     if (error.code === 'invalid_credentials' && error.method === 'authenticator') return s.authenticatorInvalid;
@@ -1384,6 +1429,10 @@ export class MadauthLogin extends LitElement {
         return this.renderDeviceApprove();
       case 'device-done':
         return this.renderDeviceDone();
+      case 'consent':
+        return this.renderConsent();
+      case 'consent-done':
+        return this.renderConsentDone();
       case 'api-key-create':
         return this.renderApiKeyCreate();
       case 'api-key-created':
@@ -2652,6 +2701,72 @@ export class MadauthLogin extends LitElement {
     `;
   }
 
+  // --- A chat app's request: who asks, what for, the answer ---
+
+  /** Back to the request after a sign-in: looked up again, since the answer goes with the user signed in now. */
+  private async startConsent(): Promise<void> {
+    this.goTo('consent');
+    await this.lookupConsent();
+  }
+
+  private async lookupConsent(): Promise<void> {
+    const result = await this.run(() => Madauth.consent.lookup(this.consentId));
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.consentRequest = undefined;
+      this.showError(result.error);
+      return;
+    }
+    this.consentRequest = result;
+  }
+
+  private renderConsent() {
+    const v = this.strings.consentView;
+    const request = this.consentRequest;
+    if (!request) {
+      return html`
+        <p class="links">
+          <button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${this.strings.cancel}</button>
+        </p>
+      `;
+    }
+    // The name comes from the chat app's own document: the host its client ID is on goes with it.
+    return html`
+      <p class="lead">${v.lead(request.client.name, request.client.host)}</p>
+      <ul class="consent-scopes" part="list">
+        ${request.scopes.map((scope) => html`<li>${scope.description}</li>`)}
+      </ul>
+      <p class="hint">${v.warning(request.client.host)}</p>
+      <button part="method" class="submit" type="button" data-action="allow" ?disabled=${this.busy} @click=${() => this.decideConsent(true)}>
+        <span class="label">${v.allow}</span>
+      </button>
+      <p class="links">
+        <button class="link" part="link" type="button" data-action="deny" ?disabled=${this.busy} @click=${() => this.decideConsent(false)}>${v.deny}</button>
+      </p>
+    `;
+  }
+
+  private async decideConsent(approved: boolean): Promise<void> {
+    const request = this.consentRequest;
+    if (!request) return;
+    const result = await this.run(() => (approved ? Madauth.consent.approve(request.id) : Madauth.consent.deny(request.id)));
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.showError(result.error);
+      return;
+    }
+    const { id, name, host } = request.client;
+    const detail: ConsentDecidedDetail = { approved, client: { id, name, host }, redirectTo: result.redirectTo };
+    this.dispatchEvent(new CustomEvent('madauth-consent-decided', { detail, bubbles: true, composed: true }));
+    this.goTo('consent-done');
+    // On to the authorization, which gives the chat app its code, or back to the chat app with its refusal.
+    location.assign(result.redirectTo);
+  }
+
+  private renderConsentDone() {
+    return html`<p class="lead" role="status">${this.strings.consentView.returning(this.consentRequest?.client.name ?? '')}</p>`;
+  }
+
   private renderApiKeys() {
     const v = this.strings.apiKeysView;
     const list = this.apiKeyList;
@@ -3899,6 +4014,12 @@ export class MadauthLogin extends LitElement {
       line-height: 1.5;
     }
 
+    .consent-scopes {
+      margin: 0;
+      padding-inline-start: 1.25rem;
+      line-height: 1.5;
+    }
+
     .hint {
       margin: 0;
       font-size: 0.8125rem;
@@ -4102,6 +4223,7 @@ declare global {
     'madauth-signed-in': CustomEvent<SignedInDetail>;
     'madauth-cancel': CustomEvent<void>;
     'madauth-device-decided': CustomEvent<DeviceDecidedDetail>;
+    'madauth-consent-decided': CustomEvent<ConsentDecidedDetail>;
     'madauth-error': CustomEvent<ErrorDetail>;
     'madauth-authenticator-enabled': CustomEvent<AuthenticatorEnabledDetail>;
     'madauth-authenticator-failed': CustomEvent<AuthenticatorFailedDetail>;

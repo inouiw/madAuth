@@ -45,15 +45,20 @@ beforeAll(async () => {
   await import('./main.js');
 });
 
-it('shows what the chat app asks for, with its host, and the connected chat apps', async () => {
-  await expect.poll(() => document.querySelector('#consent-lead')?.textContent).toBe('ChatGPT (chatgpt.com) asks to:');
-  expect([...document.querySelectorAll('#consent-scopes li')].map((li) => li.textContent)).toEqual(['Know who you are', 'Read your notes']);
+/** An element in madAuth's dialog. */
+const inDialog = (selector: string) => document.querySelector('madauth-login')?.shadowRoot?.querySelector<HTMLElement>(selector);
+const textIn = (selector: string) => inDialog(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+
+it('opens the dialog on what the chat app asks for, with its host, and lists the connected chat apps', async () => {
+  await expect.poll(() => textIn('.lead')).toBe('ChatGPT (chatgpt.com) asks to:');
+  expect([...inDialog('.consent-scopes')!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Know who you are', 'Read your notes']);
   await expect.poll(() => document.querySelector('#connections-list li')?.textContent).toContain('Claude (claude.ai)');
   expect(document.querySelector('#mcp-url')?.textContent).toBe('http://localhost:3000/mcp');
 });
 
 it('answers Allow, and an old sign-in asks for a new one', async () => {
-  document.querySelector<HTMLButtonElement>('#consent-allow')!.click();
+  inDialog('[data-action="allow"]')!.click();
   await expect.poll(() => requests.find((r) => r.key === 'POST /auth/consent/approve')?.body).toEqual({ id: 'az_1' });
-  await expect.poll(() => document.querySelector('#consent-lead')?.textContent).toBe('Please sign in again.');
+  await expect.poll(() => textIn('.error')).toContain('sign in again to connect this app');
+  expect(inDialog('[data-action="sign-in-again"]')).toBeTruthy();
 });
