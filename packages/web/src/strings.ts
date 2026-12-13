@@ -469,6 +469,8 @@ export const en = {
     device_code_invalid: 'This code is unknown, has expired or was used already. Check it on the device.',
     api_key_not_found: 'This API key is gone already.',
     session_not_found: 'This session has ended already.',
+    consent_not_found: 'This request is unknown, has expired or was answered already. Start again in the app that asked.',
+    connection_not_found: 'This connection has ended already.',
     invalid_scopes: 'Something this key should do does not exist any more. Please try again.',
   } satisfies Partial<Record<MadauthErrorCode, string>>,
   /** For every other error code. */
@@ -887,6 +889,8 @@ export const de: Strings = {
     device_code_invalid: 'Dieser Code ist unbekannt, abgelaufen oder wurde schon verwendet. Prüfen Sie ihn auf dem Gerät.',
     api_key_not_found: 'Dieser API-Schlüssel ist bereits entfernt.',
     session_not_found: 'Diese Sitzung ist bereits beendet.',
+    consent_not_found: 'Diese Anfrage ist unbekannt, abgelaufen oder wurde schon beantwortet. Starten Sie sie in der App, die gefragt hat, neu.',
+    connection_not_found: 'Diese Verbindung ist bereits getrennt.',
     invalid_scopes: 'Etwas, was dieser Schlüssel dürfen soll, gibt es nicht mehr. Bitte versuchen Sie es erneut.',
   },
   errorFallback: 'Die Anmeldung ist derzeit nicht möglich.',

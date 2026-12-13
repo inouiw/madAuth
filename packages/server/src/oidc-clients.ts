@@ -246,6 +246,8 @@ export interface StoredCode {
   /** The user's session version at the sign-in: a password reset or a sign-in reset ends what came of it. */
   sessionVersion: number;
   expiresAt: number;
+  /** The resource (RFC 8707) the access tokens are for, their `aud`; null (or absent, before schema version 18): the client's ID. */
+  resource: string | null;
 }
 
 /** A chain of refresh tokens: `hash` is the SHA-256 of its only token that works, each use replaces it. */
@@ -263,10 +265,12 @@ export interface StoredRefreshToken {
   /** 30 days after its last use. */
   expiresAt: number;
   lastUsedAt: number;
+  /** The resource (RFC 8707) the access tokens are for, their `aud`; null (or absent, before schema version 18): the client's ID. */
+  resource: string | null;
 }
 
 /** What a sign-in grants a client, carried from the code to the refresh tokens. */
-export type Grant = Pick<StoredCode, 'clientId' | 'userId' | 'scope' | 'authTime' | 'amr' | 'sessionVersion'>;
+export type Grant = Pick<StoredCode, 'clientId' | 'userId' | 'scope' | 'authTime' | 'amr' | 'sessionVersion' | 'resource'>;
 
 /** What using a refresh token came to: the chain with its new token; `reused` when an old token came, which ended the chain. */
 export type RefreshResult = { chain: StoredRefreshToken; token: string } | { error: 'invalid' | 'reused' };
@@ -274,7 +278,7 @@ export type RefreshResult = { chain: StoredRefreshToken; token: string } | { err
 const refreshTokenOf = (id: string, secret: string) => `${id}.${secret}`;
 
 /** The grant of a code or a chain, without the rest of the record. */
-const grantOf = ({ clientId, userId, scope, authTime, amr, sessionVersion }: Grant): Grant => ({ clientId, userId, scope, authTime, amr, sessionVersion });
+const grantOf = ({ clientId, userId, scope, authTime, amr, sessionVersion, resource }: Grant): Grant => ({ clientId, userId, scope, authTime, amr, sessionVersion, resource: resource ?? null });
 
 export class OidcClients {
   constructor(private readonly store: StoreAdapter) {}
@@ -449,7 +453,7 @@ export class OidcClients {
     if (record.status !== 'approved' || record.userId === null || record.authTime === null || record.amr === null || record.sessionVersion === null) {
       return { error: 'access_denied' };
     }
-    return { grant: { clientId, userId: record.userId, scope: record.scope, authTime: record.authTime, amr: record.amr, sessionVersion: record.sessionVersion } };
+    return { grant: { clientId, userId: record.userId, scope: record.scope, authTime: record.authTime, amr: record.amr, sessionVersion: record.sessionVersion, resource: null } };
   }
 
   /** Whether `secret` is the client's secret. A public client has none, so nothing matches. */

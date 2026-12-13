@@ -53,6 +53,9 @@ import { methodRoutes } from './routes/methods.js';
 import { apiKeyNotFound, apiKeyRoutes, invalidApiKey, keyCaller } from './routes/api-keys.js';
 import { passkeyDomain, passkeyRoutes, usableOn } from './routes/passkey.js';
 import { OIDC_PATH, oidcEndpoints } from './routes/oidc-endpoints.js';
+import { connectionRoutes } from './routes/connections.js';
+import { Connections } from './connections.js';
+import { ClientMetadataDocuments, THIRD_PARTY_CLIENTS_SETTING, parseThirdPartyClients, storedThirdPartyClients, type ThirdPartyClients } from './third-party-clients.js';
 import { OidcClients, clientInfo, parseClientFields } from './oidc-clients.js';
 import { RSA_SIGNING_ALG } from './keys.js';
 import { canSign, readToken, signRenewal, signSession, userFromClaims, type SessionClaims, type SessionExtra } from './tokens.js';
@@ -224,6 +227,8 @@ export function createApp(config: MadauthConfig): Hono {
   const apiKeys = new ApiKeys(config.store);
   const oidcClients = new OidcClients(config.store);
   const scopeCatalog = new ScopeCatalog(config.apiKeyScopesUrl, config.scopesFetch);
+  const connections = new Connections(config.store);
+  const clientDocuments = new ClientMetadataDocuments(config.clientMetadataFetch, config.clientMetadataResolve);
   const sessions = new Sessions(config.store, renewalTtlSeconds * 1000);
   const device = (c: Context) => deviceOf(c, config.clientIpHeader);
   const emailVerification = sendsVerificationEmails(config);
@@ -686,7 +691,8 @@ export function createApp(config: MadauthConfig): Hono {
   authenticatorRoutes(app, ctx);
   passkeyRoutes(app, ctx);
   apiKeyRoutes(app, ctx, apiKeys, scopeCatalog);
-  oidcEndpoints(app, ctx, oidcClients);
+  oidcEndpoints(app, ctx, oidcClients, { connections, documents: clientDocuments, scopes: scopeCatalog });
+  connectionRoutes(app, ctx, connections, scopeCatalog);
   /**
    * The GitHub OAuth App's ID and secret, to take back a user's authorization; null without a GitHub provider, whose
    * accounts then stay authorized at GitHub until the user removes the app there.
@@ -911,11 +917,13 @@ export function createApp(config: MadauthConfig): Hono {
   /**
    * The settings as the admin API answers them: for each method (and `sms`), whether the server is configured
    * for it, whether it is on, whether it signs in on its own and whether it asks for a second factor; the
-   * rules for new passwords; and the app's login page (null: the issuer's `/`).
+   * rules for new passwords; the app's login page (null: the issuer's `/`); and what third-party clients may do
+   * (null: none connect).
    */
-  const settingsAnswer = (now: MethodsNow, methods: MethodSettings, password: PasswordRules, loginUrl: string | null) => ({
+  const settingsAnswer = (now: MethodsNow, methods: MethodSettings, password: PasswordRules, loginUrl: string | null, thirdPartyClients: ThirdPartyClients | null) => ({
     password,
     loginUrl,
+    thirdPartyClients,
     methods: Object.fromEntries(
       // madAuth's own methods, then the OpenID Connect providers' and Microsoft's by their ids.
       [...METHODS, ...now.providers.filter((provider) => isProviderMethodKind(provider.kind)).map((provider) => provider.id)].map((method) => [
@@ -930,11 +938,14 @@ export function createApp(config: MadauthConfig): Hono {
     ),
   });
 
+  /** What an admin allows of third-party clients (see third-party-clients.ts); null: none connect. */
+  const thirdPartyClients = async (): Promise<ThirdPartyClients | null> => storedThirdPartyClients(await settings.get(THIRD_PARTY_CLIENTS_SETTING));
+
   app.post('/auth/admin/settings/get', async (c) => {
     const caller = await adminOrSetup(c, 'madauth:settings:read', 'read');
     if ('answer' in caller) return caller.answer;
-    const [now, password, loginUrl] = await Promise.all([ctx.methods(c), settings.passwordRules(), settings.loginUrl()]);
-    return c.json(settingsAnswer(now, now.settings, password, loginUrl));
+    const [now, password, loginUrl, thirdParty] = await Promise.all([ctx.methods(c), settings.passwordRules(), settings.loginUrl(), thirdPartyClients()]);
+    return c.json(settingsAnswer(now, now.settings, password, loginUrl, thirdParty));
   });
 
   app.post('/auth/admin/settings/set', async (c) => {
@@ -942,7 +953,9 @@ export function createApp(config: MadauthConfig): Hono {
     if ('answer' in caller) return caller.answer;
     const data = await body(c);
     const invalid = (message: string) => c.json({ error: 'invalid_settings', message }, 400);
-    if (data.methods === undefined && data.password === undefined && data.loginUrl === undefined) return invalid('Pass methods, password, loginUrl or several of them.');
+    if (data.methods === undefined && data.password === undefined && data.loginUrl === undefined && data.thirdPartyClients === undefined) {
+      return invalid('Pass methods, password, loginUrl, thirdPartyClients or several of them.');
+    }
     // Both are checked before either is written.
     const next = data.methods === undefined ? undefined : parseMethodSettings(data.methods);
     if (next === null) {
@@ -964,14 +977,19 @@ export function createApp(config: MadauthConfig): Hono {
     if (loginUrl === null && data.loginUrl !== null) {
       return invalid(`loginUrl must be a path on the issuer's origin (e.g. "/login"), an absolute URL on one of ALLOWED_ORIGINS, or null for "/".`);
     }
+    const thirdParty = data.thirdPartyClients === undefined || data.thirdPartyClients === null ? data.thirdPartyClients : parseThirdPartyClients(data.thirdPartyClients, allowedOrigins, await scopeCatalog.all());
+    if (thirdParty && 'error' in thirdParty) return thirdParty.unavailable ? c.json({ error: 'temporarily_unavailable', message: thirdParty.error }, 503) : invalid(thirdParty.error);
     const now = await ctx.methods(c);
     const wrong = next ? checkMethodSettings(next, now) : null;
     if (wrong) return invalid(wrong);
-    const [previousRules, previousLoginUrl] = await Promise.all([settings.passwordRules(), settings.loginUrl()]);
+    const [previousRules, previousLoginUrl, previousThirdParty] = await Promise.all([settings.passwordRules(), settings.loginUrl(), thirdPartyClients()]);
     // Each write with its undo: if a later one fails, the earlier ones are undone, so a failed request has changed nothing.
     const writes = [
       ...(rules ? [{ write: () => settings.setPasswordRules(rules, caller.by), undo: () => settings.setPasswordRules(previousRules, caller.by) }] : []),
       ...(loginUrl !== undefined ? [{ write: () => settings.set(LOGIN_URL_SETTING, loginUrl, caller.by), undo: () => settings.set(LOGIN_URL_SETTING, previousLoginUrl, caller.by) }] : []),
+      ...(thirdParty !== undefined
+        ? [{ write: () => settings.set(THIRD_PARTY_CLIENTS_SETTING, thirdParty, caller.by), undo: () => settings.set(THIRD_PARTY_CLIENTS_SETTING, previousThirdParty, caller.by) }]
+        : []),
       // The whole list is replaced.
       ...(next ? [{ write: () => settings.changeMethods(() => next, caller.by), undo: async () => {} }] : []),
     ];
@@ -983,7 +1001,7 @@ export function createApp(config: MadauthConfig): Hono {
         throw e;
       }
     }
-    return c.json(settingsAnswer(now, next ?? now.settings, rules ?? previousRules, loginUrl === undefined ? previousLoginUrl : loginUrl));
+    return c.json(settingsAnswer(now, next ?? now.settings, rules ?? previousRules, loginUrl === undefined ? previousLoginUrl : loginUrl, thirdParty === undefined ? previousThirdParty : thirdParty));
   });
 
   // One method's entry, changed in the stored list itself: what another admin changes meanwhile stays.
@@ -1011,8 +1029,8 @@ export function createApp(config: MadauthConfig): Hono {
       now.settings,
     );
     if (!changed) return invalid(wrong ?? 'The settings could not be changed.');
-    const [password, loginUrl] = await Promise.all([settings.passwordRules(), settings.loginUrl()]);
-    return c.json(settingsAnswer(now, changed, password, loginUrl));
+    const [password, loginUrl, thirdParty] = await Promise.all([settings.passwordRules(), settings.loginUrl(), thirdPartyClients()]);
+    return c.json(settingsAnswer(now, changed, password, loginUrl, thirdParty));
   });
 
   // --- Admin: the sign-in providers (see providers.ts) ---

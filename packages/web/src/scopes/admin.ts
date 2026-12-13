@@ -51,6 +51,23 @@ export interface Settings {
    * `null` is `/`. Absent from servers before 0.7.
    */
   loginUrl?: string | null;
+  /** What chat apps and other third-party clients may do; `null`: none connect. Absent from older servers. */
+  thirdPartyClients?: ThirdPartyClients | null;
+}
+
+/**
+ * What an admin allows of chat apps (Claude, ChatGPT) and other third-party clients, which identify themselves with a
+ * client ID metadata document: see "Chat apps and other third-party clients" in docs/server.md.
+ */
+export interface ThirdPartyClients {
+  /** The hosts whose client ID URLs count, e.g. `['claude.ai', 'chatgpt.com']`: exactly these, no subdomains. */
+  hosts: string[];
+  /** The resources (RFC 8707) their access tokens may be for, each the tokens' `aud`, e.g. `['https://projectmatch.io/mcp']`. */
+  resources: string[];
+  /** The scopes they may get besides `openid` and `offline_access`: your app's (from API_KEY_SCOPES_URL), `profile` and `email`. */
+  scopes: string[];
+  /** Your app's consent page: a path on the server's origin (`/connect`) or a URL on an allowed origin. */
+  consentUrl: string;
 }
 
 /**
@@ -257,7 +274,7 @@ export interface AdminApi {
    * in `password`, what is left out takes its default. Fails with `forbidden`, or `invalid_settings` (e.g.
    * when every method would go off).
    */
-  setSettings(settings: { methods?: MethodsToSet; password?: Partial<PasswordRules>; loginUrl?: string | null }): Promise<Result<Settings>>;
+  setSettings(settings: { methods?: MethodsToSet; password?: Partial<PasswordRules>; loginUrl?: string | null; thirdPartyClients?: ThirdPartyClients | null }): Promise<Result<Settings>>;
   /**
    * Switches one method on with `setting`, or off with `null`, leaving the others as they are: the server changes
    * its entry in the stored list, so what another admin changes meanwhile stays. Checked like `setSettings`.
@@ -367,14 +384,19 @@ export function createAdminApi(core: Core): AdminApi {
     return res.ok ? { isSuccess: true, ...pick(res.data) } : { isSuccess: false, error: res.error };
   }
   const claims = (data: { userId: string; claims: Claims }) => ({ userId: data.userId, claims: data.claims });
-  const settings = (data: Settings) => ({ methods: data.methods, password: data.password, ...(data.loginUrl !== undefined ? { loginUrl: data.loginUrl } : {}) });
+  const settings = (data: Settings) => ({
+    methods: data.methods,
+    password: data.password,
+    ...(data.loginUrl !== undefined ? { loginUrl: data.loginUrl } : {}),
+    ...(data.thirdPartyClients !== undefined ? { thirdPartyClients: data.thirdPartyClients } : {}),
+  });
   const client = (data: { client: ClientInfo; clientSecret?: string }) => ({ client: data.client, ...(data.clientSecret ? { clientSecret: data.clientSecret } : {}) });
 
   return {
     getClaims: (email) => call('claims/get', { email }, claims),
     setClaims: (email, value) => call('claims/set', { email, claims: value }, claims),
     getSettings: () => call('settings/get', {}, settings),
-    setSettings: (value) => call('settings/set', { methods: value.methods, password: value.password, loginUrl: value.loginUrl }, settings),
+    setSettings: (value) => call('settings/set', { methods: value.methods, password: value.password, loginUrl: value.loginUrl, thirdPartyClients: value.thirdPartyClients }, settings),
     setMethod: (method, setting) => call('settings/method', { method, setting }, settings),
     resetSignIn: (email) => call('sign-in/reset', { email }, (data: { userId: string }) => ({ userId: data.userId })),
     deleteUser: (email) => call('users/delete', { email }, (data: { userId: string }) => ({ userId: data.userId })),

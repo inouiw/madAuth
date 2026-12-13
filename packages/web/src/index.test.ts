@@ -20,6 +20,8 @@ describe('@madauth/web', () => {
         'admin',
         'apiKeys',
         'apple',
+        'connections',
+        'consent',
         'currentUser',
         'deleteAccount',
         'device',

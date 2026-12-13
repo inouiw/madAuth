@@ -310,6 +310,8 @@ describe('madAuth as an OpenID Connect provider', () => {
     expect((await (await admin(made, 'settings/get', {})).json()).loginUrl).toBe('/login?x=1');
     expect((await (await admin(made, 'settings/set', { loginUrl: `${APP_ORIGIN}/sign-in` })).json()).loginUrl).toBe(`${APP_ORIGIN}/sign-in`);
     expect((await (await admin(made, 'settings/set', { loginUrl: null })).json()).loginUrl).toBeNull();
+    // Stored, not only answered: the login page is the issuer's / again.
+    expect((await (await admin(made, 'settings/get', {})).json()).loginUrl).toBeNull();
 
     // Back with a session, the request goes on.
     const back = await made.app.request(returnTo, { headers: { Cookie: made.cookie } });

@@ -70,7 +70,7 @@ export interface Schema {
 
 /** The records madAuth stores. Timestamps are milliseconds since 1970. */
 export const madauthSchema = {
-  version: 17,
+  version: 18,
   models: {
     /** Someone who signed in, whichever way: the e-mail address is the identity shared by the sign-in methods. */
     user: {
@@ -264,6 +264,8 @@ export const madauthSchema = {
         /** The user's session version at the sign-in: ending their sessions ends what came of it. */
         sessionVersion: { type: 'number' },
         expiresAt: { type: 'number' },
+        /** The resource (RFC 8707) the access tokens are for, their `aud`; empty: the client's ID (since version 18). */
+        resource: { type: 'string', nullable: true },
       },
     },
     /**
@@ -322,6 +324,48 @@ export const madauthSchema = {
         /** 30 days after its last use. */
         expiresAt: { type: 'number' },
         lastUsedAt: { type: 'number' },
+        /** The resource (RFC 8707) the access tokens are for, their `aud`; empty: the client's ID (since version 18). */
+        resource: { type: 'string', nullable: true },
+      },
+    },
+    /**
+     * What a user consented to give a third-party client (a chat app with a client ID metadata document; since
+     * version 18): one record per user and client, `id` derived from both. It ends with the user's session version.
+     */
+    oidcConsent: {
+      fields: {
+        id: { type: 'string', primaryKey: true },
+        userId: { type: 'string', index: true },
+        /** The client ID, the URL of its metadata document. */
+        clientId: { type: 'string' },
+        /** The client's name as its metadata document named it. */
+        name: { type: 'string' },
+        /** Every scope the user consented to, separated by spaces. */
+        scope: { type: 'string' },
+        /** The user's session version when they consented: a newer one ends the consent. */
+        sessionVersion: { type: 'number' },
+        createdAt: { type: 'number' },
+        updatedAt: { type: 'number' },
+        /** When the client last got tokens with it, to the hour. */
+        lastUsedAt: { type: 'number' },
+      },
+    },
+    /**
+     * An authorization request of a third-party client that waits for the user's consent on the app's page (since
+     * version 18). `id` (`az_…`) is what the page gets; the record goes when the user decides.
+     */
+    oidcAuthorization: {
+      fields: {
+        id: { type: 'string', primaryKey: true },
+        userId: { type: 'string', index: true },
+        clientId: { type: 'string' },
+        clientName: { type: 'string' },
+        logoUri: { type: 'string', nullable: true },
+        /** The request's parameters as JSON. */
+        params: { type: 'string' },
+        /** The scopes asked for, separated by spaces. */
+        scope: { type: 'string' },
+        expiresAt: { type: 'number' },
       },
     },
     /**

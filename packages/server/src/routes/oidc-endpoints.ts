@@ -39,6 +39,18 @@ import { parseLoginUrl } from '../settings.js';
 import { canSign, randomString, readToken, signToken } from '../tokens.js';
 import { bearerTokenOf } from '../user.js';
 import type { StoredUser } from '../users.js';
+import { mayHold, type ScopeCatalog } from '../api-keys.js';
+import type { Connections } from '../connections.js';
+import {
+  ALWAYS_ALLOWED_SCOPES,
+  THIRD_PARTY_CLIENTS_SETTING,
+  clientIdUrlProblem,
+  isUrlClientId,
+  scopesSupported,
+  storedThirdPartyClients,
+  type ClientMetadataDocuments,
+  type ThirdPartyClients,
+} from '../third-party-clients.js';
 
 /** Where the endpoints are: under `/auth`, which the app's origin passes on to madAuth like the rest. */
 export const OIDC_PATH = '/auth/oidc/';
@@ -60,6 +72,23 @@ export const LOGIN_RETURN_PARAM = 'madauth_return';
  * code): the page opens the approval with it, so the user needn't type it.
  */
 export const DEVICE_CODE_PARAM = 'madauth_device';
+
+/** Query parameter of the app's consent page: the id of the authorization that waits for the user's consent (`az_…`). */
+export const CONSENT_PARAM = 'madauth_consent';
+
+/**
+ * How recently a user must have signed in to consent to a third-party client: a connection outlives the session, like
+ * an API key, so a session someone took over must not be able to connect their own chat app. An authorization that
+ * needs consent sends an older sign-in to the login page first.
+ */
+export const CONSENT_SIGN_IN_MS = 10 * 60 * 1000;
+
+/** What third-party clients need besides the clients: their consents, their metadata documents and the app's scopes. */
+export interface ThirdPartyDeps {
+  connections: Connections;
+  documents: ClientMetadataDocuments;
+  scopes: ScopeCatalog;
+}
 
 /** The grant type of the device authorization grant (RFC 8628). */
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -122,15 +151,21 @@ function userClaims(user: StoredUser, scope: string): Record<string, unknown> {
   };
 }
 
-export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients): void {
+export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, thirdParty: ThirdPartyDeps): void {
   const { issuer } = ctx.config;
   const { keys } = ctx;
+  const { connections, documents } = thirdParty;
   const endpoint = (name: string) => `${issuer}${OIDC_PATH}${name}`;
+  /** What an admin allows of third-party clients; null: none connect. */
+  const thirdPartySetting = async (): Promise<ThirdPartyClients | null> => storedThirdPartyClients(await ctx.settings.get(THIRD_PARTY_CLIENTS_SETTING));
 
-  app.get('/.well-known/openid-configuration', async (c) => {
-    c.header('Cache-Control', 'public, max-age=3600');
+  // OpenID Connect discovery and the OAuth server metadata (RFC 8414) are the same document: chat apps read either.
+  const metadata = async (c: Context) => {
+    // Short: an admin's change of the third-party clients shows within minutes.
+    c.header('Cache-Control', 'public, max-age=300');
     // Read by browser apps too.
     c.header('Access-Control-Allow-Origin', '*');
+    const allowed = await thirdPartySetting();
     return c.json({
       issuer,
       authorization_endpoint: endpoint('authorize'),
@@ -138,7 +173,7 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       userinfo_endpoint: endpoint('userinfo'),
       end_session_endpoint: endpoint('logout'),
       jwks_uri: `${issuer}/.well-known/jwks.json`,
-      scopes_supported: OIDC_SCOPES,
+      scopes_supported: scopesSupported(allowed),
       response_types_supported: ['code'],
       response_modes_supported: ['query'],
       device_authorization_endpoint: endpoint('device'),
@@ -153,8 +188,12 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       claims_parameter_supported: false,
       request_parameter_supported: false,
       request_uri_parameter_supported: false,
+      // Chat apps identify themselves with a client ID metadata document, once an admin allows their hosts.
+      ...(allowed ? { client_id_metadata_document_supported: true } : {}),
     });
-  });
+  };
+  app.get('/.well-known/openid-configuration', metadata);
+  app.get('/.well-known/oauth-authorization-server', metadata);
 
   // --- Authorization ---
 
@@ -170,8 +209,65 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
     return login.toString();
   };
 
+  /** The app's consent page, as an admin set it, for the authorization that waits with this id. */
+  const consentPage = (setting: ThirdPartyClients, id: string): string => {
+    const page = new URL(parseLoginUrl(setting.consentUrl, ctx.config.allowedOrigins) ?? '/', issuer);
+    page.searchParams.set(CONSENT_PARAM, id);
+    return page.toString();
+  };
+
+  /** Redirects back to the client's redirect URI with the answer, its `state` and the issuer (RFC 9207). */
+  const backTo = (c: Context, redirectUri: string, state: string | undefined) => (answer: Record<string, string>) => {
+    const url = new URL(redirectUri);
+    for (const [key, value] of Object.entries(answer)) url.searchParams.set(key, value);
+    if (state !== undefined) url.searchParams.set('state', state);
+    url.searchParams.set('iss', issuer);
+    return c.redirect(url.toString(), 302);
+  };
+
+  /** What is wrong with an authorization request whatever its client, as the error to send back; null if nothing. */
+  const requestProblem = (params: Record<string, string>): [string, string] | null => {
+    if (params.request !== undefined) return ['request_not_supported', 'Request objects are not supported.'];
+    if (params.request_uri !== undefined) return ['request_uri_not_supported', 'request_uri is not supported.'];
+    if (params.registration !== undefined) return ['registration_not_supported', 'registration is not supported.'];
+    if (params.response_type !== 'code') return ['unsupported_response_type', 'Only response_type=code is supported.'];
+    if (params.response_mode !== undefined && params.response_mode !== 'query') return ['invalid_request', 'Only response_mode=query is supported.'];
+    // PKCE for every client, with a secret or without.
+    if (params.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(params.code_challenge ?? '')) {
+      return ['invalid_request', 'PKCE is required: a code_challenge with code_challenge_method=S256.'];
+    }
+    const prompts = (params.prompt ?? '').split(' ').filter(Boolean);
+    if (prompts.includes('none') && prompts.length > 1) return ['invalid_request', 'prompt=none goes with no other value.'];
+    const maxAge = params.max_age === undefined ? null : Number(params.max_age);
+    if (maxAge !== null && !(Number.isInteger(maxAge) && maxAge >= 0)) return ['invalid_request', 'max_age must be a number of seconds.'];
+    return null;
+  };
+
+  /**
+   * The signed-in user, if they signed in recently enough for the request (`max_age`, `prompt=login`, and
+   * `withinMs` when given); else the answer: `login_required` for `prompt=none`, otherwise the app's login page,
+   * which comes back to the request. A sign-in that has to be new ends the one there is: the login page then shows
+   * the dialog, and the user who comes back has just signed in. The way back asks for no new sign-in again.
+   */
+  const signedInFor = async (c: Context, params: Record<string, string>, fail: (error: string, description: string) => Response, withinMs?: number) => {
+    const prompts = (params.prompt ?? '').split(' ').filter(Boolean);
+    const maxAgeMs = params.max_age === undefined ? null : Number(params.max_age) * 1000;
+    const limit = [maxAgeMs, withinMs ?? null].filter((ms): ms is number => ms !== null);
+    const signIn = await ctx.currentSignIn(c);
+    const recentEnough = !!signIn && signIn.signedInAt !== null && limit.every((ms) => Date.now() - signIn.signedInAt! <= ms);
+    if (signIn && recentEnough && !prompts.includes('login')) return { signIn };
+    if (prompts.includes('none')) return { answer: fail('login_required', 'The user is not signed in.') };
+    if (signIn) await ctx.signOut(c);
+    const returnTo = new URL(endpoint('authorize'));
+    for (const [key, value] of Object.entries(params)) if (key !== 'max_age' && key !== 'prompt') returnTo.searchParams.set(key, value);
+    const otherPrompts = prompts.filter((prompt) => prompt !== 'login');
+    if (otherPrompts.length) returnTo.searchParams.set('prompt', otherPrompts.join(' '));
+    return { answer: c.redirect(await loginPage(returnTo), 302) };
+  };
+
   const authorize = async (c: Context) => {
     const params = await paramsOf(c);
+    if (isUrlClientId(params.client_id)) return authorizeThirdParty(c, params);
     const client = params.client_id ? await clients.find(params.client_id) : null;
     if (!client) return badRequest(c, 'client_id is not the ID of a registered application.');
     const redirectUri = params.redirect_uri;
@@ -179,46 +275,20 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       return badRequest(c, 'redirect_uri is not one of the application’s registered redirect URIs.');
     }
     // From here on, the answer goes back to the client (RFC 9207: with the issuer).
-    const back = (answer: Record<string, string>) => {
-      const url = new URL(redirectUri);
-      for (const [key, value] of Object.entries(answer)) url.searchParams.set(key, value);
-      if (params.state !== undefined) url.searchParams.set('state', params.state);
-      url.searchParams.set('iss', issuer);
-      return c.redirect(url.toString(), 302);
-    };
+    const back = backTo(c, redirectUri, params.state);
     const fail = (error: string, description: string) => back({ error, error_description: description });
 
-    if (params.request !== undefined) return fail('request_not_supported', 'Request objects are not supported.');
-    if (params.request_uri !== undefined) return fail('request_uri_not_supported', 'request_uri is not supported.');
-    if (params.registration !== undefined) return fail('registration_not_supported', 'registration is not supported.');
-    if (params.response_type !== 'code') return fail('unsupported_response_type', 'Only response_type=code is supported.');
-    if (params.response_mode !== undefined && params.response_mode !== 'query') return fail('invalid_request', 'Only response_mode=query is supported.');
+    const problem = requestProblem(params);
+    if (problem) return fail(...problem);
     const scopes = (params.scope ?? '').split(' ').filter(Boolean);
     if (!scopes.includes('openid')) return fail('invalid_scope', 'scope must include openid.');
-    // PKCE for every client, with a secret or without.
-    if (params.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(params.code_challenge ?? '')) {
-      return fail('invalid_request', 'PKCE is required: a code_challenge with code_challenge_method=S256.');
-    }
-    const prompts = (params.prompt ?? '').split(' ').filter(Boolean);
-    if (prompts.includes('none') && prompts.length > 1) return fail('invalid_request', 'prompt=none goes with no other value.');
-    const maxAge = params.max_age === undefined ? null : Number(params.max_age);
-    if (maxAge !== null && !(Number.isInteger(maxAge) && maxAge >= 0)) return fail('invalid_request', 'max_age must be a number of seconds.');
 
-    const signIn = await ctx.currentSignIn(c);
-    const recentEnough = !!signIn && signIn.signedInAt !== null && (maxAge === null || Date.now() - signIn.signedInAt <= maxAge * 1000);
-    if (!signIn || !recentEnough || prompts.includes('login')) {
-      if (prompts.includes('none')) return fail('login_required', 'The user is not signed in.');
-      // A sign-in that has to be new ends the one there is: the login page then shows the dialog, and the user
-      // who comes back has just signed in. The way back asks for no new sign-in again.
-      if (signIn) await ctx.signOut(c);
-      const returnTo = new URL(endpoint('authorize'));
-      for (const [key, value] of Object.entries(params)) if (key !== 'max_age' && key !== 'prompt') returnTo.searchParams.set(key, value);
-      const otherPrompts = prompts.filter((prompt) => prompt !== 'login');
-      if (otherPrompts.length) returnTo.searchParams.set('prompt', otherPrompts.join(' '));
-      return c.redirect(await loginPage(returnTo), 302);
-    }
+    const signedIn = await signedInFor(c, params, fail);
+    if ('answer' in signedIn) return signedIn.answer;
+    const { signIn } = signedIn;
 
-    // First-party clients, registered by an admin: no consent screen.
+    // First-party clients, registered by an admin: no consent screen. `resource` is not theirs to choose: their
+    // access tokens are for themselves.
     const user = signIn.stored;
     const grant: Grant = {
       clientId: client.id,
@@ -227,12 +297,91 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       authTime: Math.floor(signIn.signedInAt! / 1000),
       amr: signIn.amr.join(' '),
       sessionVersion: user.sessionVersion,
+      resource: null,
     };
     const code = await clients.issueCode(grant, { redirectUri, nonce: params.nonce ?? null, codeChallenge: params.code_challenge! });
     return back({ code });
   };
   app.get(`${OIDC_PATH}authorize`, authorize);
   app.post(`${OIDC_PATH}authorize`, authorize);
+
+  /**
+   * The authorization of a third-party client (a chat app): its client ID is the URL of its metadata document, on a
+   * host an admin allows, and its redirect URI one the document lists. It asks for a resource (RFC 8707) and for
+   * scopes the admin allows; the user consents on the app's consent page, once per client and scopes.
+   */
+  const authorizeThirdParty = async (c: Context, params: Record<string, string>) => {
+    const clientId = params.client_id!;
+    const setting = await thirdPartySetting();
+    if (!setting) return badRequest(c, 'client_id is not the ID of a registered application.');
+    const urlProblem = clientIdUrlProblem(clientId, setting.hosts);
+    if (urlProblem) return badRequest(c, `client_id ${urlProblem}.`);
+    const fetched = await documents.get(clientId);
+    if ('reason' in fetched) return badRequest(c, `client_id: the client's metadata document can't be used: ${fetched.reason}.`);
+    const { metadata } = fetched;
+    const redirectUri = params.redirect_uri;
+    if (!redirectUri || !matchesRedirectUri(metadata.redirectUris, redirectUri)) {
+      return badRequest(c, 'redirect_uri is not one of the redirect URIs of the client’s metadata document.');
+    }
+    const back = backTo(c, redirectUri, params.state);
+    const fail = (error: string, description: string) => back({ error, error_description: description });
+
+    const problem = requestProblem(params);
+    if (problem) return fail(...problem);
+    if (!params.resource || !setting.resources.includes(params.resource)) {
+      return fail('invalid_target', `resource must be one of: ${setting.resources.join(', ')}.`);
+    }
+    const scopes = [...new Set((params.scope ?? '').split(' ').filter(Boolean))];
+    if (!scopes.length) return fail('invalid_scope', 'scope is required.');
+    const allowed = [...ALWAYS_ALLOWED_SCOPES, ...setting.scopes] as string[];
+    const refused = scopes.filter((scope) => !allowed.includes(scope));
+    if (refused.length) return fail('invalid_scope', `This client may not ask for: ${refused.join(' ')}.`);
+    // The app's scopes count while the app lists them.
+    const catalog = await thirdParty.scopes.all();
+    const appScopes = scopes.filter((scope) => !(OIDC_SCOPES as readonly string[]).includes(scope));
+    const unlisted = appScopes.filter((scope) => !catalog.scopes.some((s) => s.name === scope));
+    if (unlisted.length && !catalog.complete) return fail('temporarily_unavailable', "The app's scopes can't be read right now. Try again later.");
+    if (unlisted.length) return fail('invalid_scope', `The app no longer offers: ${unlisted.join(' ')}.`);
+
+    const signedIn = await signedInFor(c, params, fail);
+    if ('answer' in signedIn) return signedIn.answer;
+    const user = signedIn.signIn.stored;
+    // A scope that needs a role, only for a user who holds it, as for API keys.
+    const claims = claimsFromJson(user.claims);
+    const notHeld = appScopes.filter((scope) => !mayHold(catalog.scopes.find((s) => s.name === scope)!, claims));
+    if (notHeld.length) return fail('access_denied', `The user may not give: ${notHeld.join(' ')}.`);
+
+    const prompts = (params.prompt ?? '').split(' ').filter(Boolean);
+    const consented = !prompts.includes('consent') && (await connections.covers(user.id, clientId, user.sessionVersion, scopes));
+    if (!consented) {
+      if (prompts.includes('none')) return fail('consent_required', 'The user has not consented to this client and these scopes.');
+      // Consenting connects the client beyond this session: only right after signing in.
+      const recent = await signedInFor(c, params, fail, CONSENT_SIGN_IN_MS);
+      if ('answer' in recent) return recent.answer;
+      const pending = await connections.startPending({
+        userId: user.id,
+        clientId,
+        clientName: metadata.name,
+        logoUri: metadata.logoUri,
+        params: JSON.stringify(params),
+        scope: scopes.join(' '),
+      });
+      return c.redirect(consentPage(setting, pending.id), 302);
+    }
+
+    const { signIn } = signedIn;
+    const grant: Grant = {
+      clientId,
+      userId: user.id,
+      scope: scopes.join(' '),
+      authTime: Math.floor(signIn.signedInAt! / 1000),
+      amr: signIn.amr.join(' '),
+      sessionVersion: user.sessionVersion,
+      resource: params.resource,
+    };
+    const code = await clients.issueCode(grant, { redirectUri, nonce: params.nonce ?? null, codeChallenge: params.code_challenge! });
+    return back({ code });
+  };
 
   // --- Tokens ---
 
@@ -254,12 +403,33 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
     }
     const id = fromHeader?.id ?? form.client_id;
     const secret = fromHeader ? fromHeader.secret : form.client_secret;
+    if (isUrlClientId(id ?? undefined)) {
+      // A third-party client is a public one, on a host an admin allows still; it sends no secret and no assertion.
+      const setting = await thirdPartySetting();
+      if (!setting || clientIdUrlProblem(id!, setting.hosts) || secret || form.client_assertion !== undefined) return invalidClient();
+      return thirdPartyClient(id!);
+    }
     const client = id ? await clients.find(id) : null;
     if (!client) return invalidClient();
     // A client with a secret proves it; a public one has none to send (an empty one in an HTTP Basic header is none).
     const proven = client.secretHash === null ? !secret : typeof secret === 'string' && clients.checkSecret(client, secret);
     return proven ? client : invalidClient();
   };
+
+  /** A third-party client as the token endpoint treats it: public, without the device flow or the token exchange, its ID tokens in ES256. */
+  const thirdPartyClient = (id: string): StoredClient => ({
+    id,
+    name: new URL(id).hostname,
+    secretHash: null,
+    redirectUris: '[]',
+    postLogoutRedirectUris: '[]',
+    createdAt: 0,
+    updatedAt: 0,
+    updatedBy: null,
+    deviceFlow: false,
+    tokenExchange: false,
+    idTokenAlg: SIGNING_ALG,
+  });
 
   /**
    * The tokens of a grant: an access token (ES256), an ID token (with the scope `openid`, in the client's algorithm)
@@ -271,7 +441,8 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
     const amr = grant.amr.split(' ').filter(Boolean);
     const access: AccessTokenClaims = {
       sub: user.id,
-      aud: grant.clientId,
+      // For the resource the client asked for (RFC 8707), else for the client itself.
+      aud: grant.resource ?? grant.clientId,
       client_id: grant.clientId,
       scope,
       auth_time: grant.authTime,
@@ -295,6 +466,31 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       ...(idToken ? { id_token: idToken } : {}),
       ...(refreshToken ? { refresh_token: refreshToken } : {}),
       scope,
+    });
+  };
+
+  /**
+   * Whether the token request's `resource` (RFC 8707), if any, is the grant's: a third-party client's tokens are for
+   * the resource it was authorized for. A registered client's grant has none, and its `resource` is not looked at.
+   */
+  const targetProblem = (c: Context, grant: Grant, form: Record<string, string>): Response | null =>
+    grant.resource && form.resource !== undefined && form.resource !== grant.resource ? tokenError(c, 400, 'invalid_target', 'resource is not the one of the authorization.') : null;
+
+  /**
+   * The scopes of a third-party client's refresh that still count: allowed by the admin, listed by the app and held
+   * by the user's role, as for API keys at every use. Any other goes without an error, so the client stays connected.
+   */
+  const stillAllowed = async (scopes: string[], user: StoredUser): Promise<string[]> => {
+    const setting = await thirdPartySetting();
+    const allowed = [...ALWAYS_ALLOWED_SCOPES, ...(setting?.scopes ?? [])] as string[];
+    const catalog = await thirdParty.scopes.all();
+    const claims = claimsFromJson(user.claims);
+    return scopes.filter((name) => {
+      if (!allowed.includes(name)) return false;
+      if ((OIDC_SCOPES as readonly string[]).includes(name)) return true;
+      const scope = catalog.scopes.find((s) => s.name === name);
+      // Until the app's list was read, its scopes are kept rather than dropped.
+      return scope ? mayHold(scope, claims) : !catalog.complete;
     });
   };
 
@@ -327,6 +523,9 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       if (!form.code_verifier || !pkceMatches(form.code_verifier, code.codeChallenge)) return tokenError(c, 400, 'invalid_grant', 'code_verifier does not match the code_challenge.');
       const user = await userOf(code);
       if (!user) return tokenError(c, 400, 'invalid_grant', 'The sign-in has ended.');
+      const target = targetProblem(c, code, form);
+      if (target) return target;
+      if (isUrlClientId(client.id)) await connections.markUsed(user.id, client.id);
       return tokens(c, client, user, code, code.scope, await refreshTokenFor(code), code.nonce);
     }
 
@@ -359,7 +558,11 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       const granted = used.chain.scope.split(' ');
       const asked = form.scope === undefined ? granted : form.scope.split(' ').filter(Boolean);
       if (!asked.every((scope) => granted.includes(scope))) return tokenError(c, 400, 'invalid_scope', 'scope asks for more than was granted.');
-      return tokens(c, client, user, used.chain, asked.join(' '), used.token, null);
+      const target = targetProblem(c, used.chain, form);
+      if (target) return target;
+      if (!isUrlClientId(client.id)) return tokens(c, client, user, used.chain, asked.join(' '), used.token, null);
+      await connections.markUsed(user.id, client.id);
+      return tokens(c, client, user, used.chain, (await stillAllowed(asked, user)).join(' '), used.token, null);
     }
 
     if (form.grant_type === TOKEN_EXCHANGE_GRANT) return exchange(c, client, form);
@@ -430,6 +633,7 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients):
       authTime: Math.floor(Date.now() / 1000),
       amr: method,
       sessionVersion: step.stored.sessionVersion,
+      resource: null,
     };
     return tokens(c, client, step.stored, grant, grant.scope, await refreshTokenFor(grant), null);
   };

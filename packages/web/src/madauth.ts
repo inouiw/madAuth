@@ -24,6 +24,7 @@ import type { Core } from './scopes/core.js';
 import { createAdminApi } from './scopes/admin.js';
 import { createSessionsApi } from './scopes/sessions.js';
 import { createDeviceApi } from './scopes/device.js';
+import { createConnectionsApi, createConsentApi } from './scopes/connections.js';
 import { createTokensApi } from './scopes/tokens.js';
 import { createEmailLinkApi } from './scopes/email-link.js';
 import { createGitHubApi } from './scopes/github.js';
@@ -829,6 +830,10 @@ export const Madauth = {
   admin: createAdminApi(core),
   /** Approving a device's sign-in (a TV, a command-line tool) on a custom screen; the dialog does it with `showDeviceApprovalDialog`. */
   device: createDeviceApi(core),
+  /** The app's consent page for chat apps (Claude, ChatGPT): what one asks for, and the user's answer. */
+  consent: createConsentApi(core),
+  /** The chat apps the signed-in user connected, and disconnecting one. */
+  connections: createConnectionsApi(core),
   /** Tokens instead of cookies for a native app that signs in with a Google ID token or an Apple identity token it obtained itself. */
   tokens: createTokensApi(core),
 
