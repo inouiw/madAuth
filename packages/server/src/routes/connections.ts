@@ -55,7 +55,9 @@ export function connectionRoutes(app: Hono, ctx: AppContext, connections: Connec
     const taken = await take(c, true);
     if (taken instanceof Response) return taken;
     const { pending, sessionVersion } = taken;
-    await connections.grant(pending.userId, pending.clientId, pending.clientName, pending.scope.split(' '), sessionVersion);
+    const granted = await connections.grant(pending.userId, pending.clientId, pending.clientName, pending.scope.split(' '), sessionVersion);
+    // Other answers changed the consent meanwhile: this request is used up, so the user starts again.
+    if (!granted) return consentNotFound(c);
     const params = JSON.parse(pending.params) as Record<string, string>;
     const back = new URL(`${issuer}${OIDC_PATH}authorize`);
     // Asked and answered: the way back asks for neither consent nor a sign-in again.

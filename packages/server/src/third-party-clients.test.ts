@@ -112,7 +112,8 @@ describe('fetching documents', () => {
     expect(server.calls).toHaveLength(2);
   });
 
-  it('TP7: a redirect, an error, a document too large or not JSON is refused and not kept', async () => {
+  it('TP7: a redirect, an error, a document too large or not JSON is refused, and not fetched again for a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const answers: (() => Response)[] = [
       () => new Response(null, { status: 302, headers: { Location: 'https://evil.example.com/doc.json' } }),
       () => new Response('nope', { status: 404 }),
@@ -123,6 +124,9 @@ describe('fetching documents', () => {
       const server = docServer(answer);
       const documents = new ClientMetadataDocuments(server.fetch, PUBLIC);
       expect(await documents.get(CHATGPT_ID)).toHaveProperty('reason');
+      expect(await documents.get(CHATGPT_ID)).toHaveProperty('reason');
+      expect(server.calls).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 61_000);
       expect(await documents.get(CHATGPT_ID)).toHaveProperty('reason');
       expect(server.calls).toHaveLength(2);
     }
@@ -149,6 +153,20 @@ describe('fetching documents', () => {
     expect(await documents.get(CHATGPT_ID)).toHaveProperty('reason');
     answer = () => new Response('down', { status: 503 });
     expect(await documents.get(CHATGPT_ID)).toHaveProperty('reason');
+  });
+
+  it('TP11: a body that fails to arrive (the timeout) is a transient failure: the document fetched before stays', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let answer = () => Response.json(CHATGPT_DOC, { headers: { 'Cache-Control': 'max-age=300' } });
+    const server = docServer(() => answer());
+    const documents = new ClientMetadataDocuments(server.fetch, PUBLIC);
+    await documents.get(CHATGPT_ID);
+    vi.setSystemTime(Date.now() + 301_000);
+    const stalled = () => new Response(new ReadableStream({ pull: (controller) => controller.error(new Error('The operation was aborted due to timeout')) }));
+    answer = stalled;
+    expect(await documents.get(CHATGPT_ID)).toHaveProperty('metadata');
+    const fresh = new ClientMetadataDocuments(docServer(stalled).fetch, PUBLIC);
+    expect(await fresh.get(CHATGPT_ID)).toEqual({ reason: expect.stringContaining('could not be read') });
   });
 });
 

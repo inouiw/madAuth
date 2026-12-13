@@ -8,7 +8,7 @@
 //   unique value  pk = u|<model>|<field>|<value>    sk = #      ref = <id>
 //   index entry   pk = i|<model>|<field>|<value>    sk = <id>
 //
-// The records of a model with an `expiry` field (the sessions), and their unique values and index entries, carry
+// The records of a model with an `expiry` field (the sessions, the authorizations that wait for consent), and their unique values and index entries, carry
 // the attribute `ttl`: that time in seconds, so DynamoDB's TTL deletes them once it is past, when it is turned on
 // for the table with the attribute `ttl`.
 //

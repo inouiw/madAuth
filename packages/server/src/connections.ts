@@ -75,7 +75,12 @@ const consentId = (userId: string, clientId: string): string => `con_${createHas
 
 const scopesOf = (scope: string): string[] => scope.split(' ').filter(Boolean);
 
+/** How often an instance at most deletes the expired authorizations of every user. */
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+
 export class Connections {
+  private cleanedAt = 0;
+
   constructor(private readonly store: StoreAdapter) {}
 
   /** The user's consent for a client, if it still counts (from their session version of now). */
@@ -92,9 +97,10 @@ export class Connections {
 
   /**
    * Records the user's consent for a client and these scopes, together with those they consented to before (with
-   * the same session version): a client that asks for some of them again isn't asked for again.
+   * the same session version): a client that asks for some of them again isn't asked for again. Null if the consent
+   * kept changing meanwhile (other answers at the same time), so the user tries again.
    */
-  async grant(userId: string, clientId: string, name: string, scopes: readonly string[], sessionVersion: number): Promise<StoredConsent> {
+  async grant(userId: string, clientId: string, name: string, scopes: readonly string[], sessionVersion: number): Promise<StoredConsent | null> {
     const id = consentId(userId, clientId);
     const now = Date.now();
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -110,7 +116,7 @@ export class Connections {
       const consent: StoredConsent = { id, userId, clientId, name, scope: [...new Set(scopes)].join(' '), sessionVersion, createdAt: now, updatedAt: now, lastUsedAt: now };
       if (await this.store.create('oidcConsent', consent as unknown as Row)) return consent;
     }
-    throw new Error('The consent kept changing; try again.');
+    return null;
   }
 
   /** The user's connections that still count, oldest first. Those that ended (an older session version) go. */
@@ -133,21 +139,37 @@ export class Connections {
     return consent;
   }
 
-  /** Notes that the client got tokens with the user's consent, at most once an hour. */
-  async markUsed(userId: string, clientId: string): Promise<void> {
-    const id = consentId(userId, clientId);
-    const consent = (await this.store.findOne('oidcConsent', { id })) as StoredConsent | null;
+  /**
+   * Whether the user is still connected to the client: checked after the client got a refresh token, so one that a
+   * disconnect at the same time missed goes now with the client's other tokens. Notes the use, at most once an hour.
+   */
+  async connected(userId: string, clientId: string, sessionVersion: number): Promise<boolean> {
+    const consent = await this.consent(userId, clientId, sessionVersion);
+    if (!consent) {
+      await this.store.delete('oidcRefreshToken', { userId, clientId });
+      return false;
+    }
     const now = Date.now();
-    if (consent && now - consent.lastUsedAt >= LAST_USED_PRECISION_MS) await this.store.update('oidcConsent', { id }, { lastUsedAt: now });
+    if (now - consent.lastUsedAt >= LAST_USED_PRECISION_MS) await this.store.update('oidcConsent', { id: consent.id }, { lastUsedAt: now });
+    return true;
   }
 
   // --- Authorizations that wait for the user's consent ---
 
-  /** Keeps an authorization request until the user decides on the consent page. Removes the user's expired ones first. */
+  /**
+   * Keeps an authorization request until the user decides on the consent page. Removes the user's expired ones first,
+   * and those of every user at most once an hour (with a store that can; DynamoDB's TTL deletes them by itself).
+   */
   async startPending(pending: Omit<StoredPendingAuthorization, 'id' | 'expiresAt'>): Promise<StoredPendingAuthorization> {
     const now = Date.now();
     const stale = (await this.store.findMany('oidcAuthorization', { userId: pending.userId })) as unknown as StoredPendingAuthorization[];
     await Promise.all(stale.filter((p) => p.expiresAt <= now).map((p) => this.store.delete('oidcAuthorization', { id: p.id })));
+    if (this.store.deleteExpired && now - this.cleanedAt >= CLEANUP_INTERVAL_MS) {
+      this.cleanedAt = now;
+      await this.store.deleteExpired('oidcAuthorization', now).catch((e: unknown) => {
+        console.error(`[madauth] Could not delete the expired authorizations, tried again in an hour: ${(e as Error).message}`);
+      });
+    }
     const record: StoredPendingAuthorization = { id: `az_${randomBytes(24).toString('base64url')}`, ...pending, expiresAt: now + PENDING_AUTHORIZATION_TTL_MS };
     await this.store.create('oidcAuthorization', record as unknown as Row);
     return record;

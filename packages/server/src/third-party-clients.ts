@@ -204,6 +204,8 @@ const DEFAULT_TTL_MS = 60 * 60 * 1000;
 /** How long a document fetched before stays usable when it can't be fetched again (section 6.1: a transient failure keeps it). */
 const STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_CACHED = 200;
+/** How long a document that can't be used (not a transient failure) isn't fetched again: anyone can name any URL on an allowed host. */
+const FAILURE_TTL_MS = 60 * 1000;
 
 /** How long a document counts by its Cache-Control header, within the bounds. */
 function ttlOf(cacheControl: string | null): number {
@@ -212,7 +214,7 @@ function ttlOf(cacheControl: string | null): number {
   return Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, wanted));
 }
 
-/** The body of a response, if it has at most `max` bytes. */
+/** The body of a response, or null if it has more than `max` bytes. Rejects when reading fails (e.g. the timeout). */
 async function readLimited(res: Response, max: number): Promise<string | null> {
   if (Number(res.headers.get('content-length') ?? 0) > max) return null;
   if (!res.body) return '';
@@ -236,10 +238,13 @@ async function readLimited(res: Response, max: number): Promise<string | null> {
  * The metadata documents of third-party clients, fetched when first needed and kept for their Cache-Control's
  * time (5 minutes to a day). Against server-side request forgery: only https on an allowed host (the caller checks
  * the URL with {@link clientIdUrlProblem}), never a redirect, never an address of this computer or a private network,
- * at most 10 KB within 5 seconds. A failed fetch isn't kept; the document fetched before stays for a day.
+ * at most 10 KB within 5 seconds. A document that can't be used isn't fetched again for a minute; on a transient
+ * failure (no answer, a 5xx, a timeout) the document fetched before stays for a day.
  */
 export class ClientMetadataDocuments {
   private readonly cache = new Map<string, { metadata: ClientMetadata; fetchedAt: number; freshUntil: number }>();
+  /** Documents that could not be used, with why, until they are tried again. */
+  private readonly failures = new Map<string, { reason: string; until: number }>();
 
   constructor(
     private readonly fetcher: typeof fetch = fetch,
@@ -250,14 +255,20 @@ export class ClientMetadataDocuments {
     const now = Date.now();
     const cached = this.cache.get(clientId);
     if (cached && cached.freshUntil > now) return { metadata: cached.metadata };
+    const failed = this.failures.get(clientId);
+    if (failed && failed.until > now) return { reason: failed.reason };
     const fetched = await this.fetchDocument(clientId);
     if ('metadata' in fetched) {
       if (this.cache.size >= MAX_CACHED) this.cache.delete(this.cache.keys().next().value!);
       this.cache.set(clientId, { metadata: fetched.metadata, fetchedAt: now, freshUntil: now + fetched.ttl });
+      this.failures.delete(clientId);
       return { metadata: fetched.metadata };
     }
     if (cached && fetched.transient && now - cached.fetchedAt < STALE_MS) return { metadata: cached.metadata };
-    if (!fetched.transient) this.cache.delete(clientId);
+    if (fetched.transient) return { reason: fetched.reason };
+    this.cache.delete(clientId);
+    if (this.failures.size >= MAX_CACHED) this.failures.delete(this.failures.keys().next().value!);
+    this.failures.set(clientId, { reason: fetched.reason, until: now + FAILURE_TTL_MS });
     return { reason: fetched.reason };
   }
 
@@ -273,7 +284,8 @@ export class ClientMetadataDocuments {
       await res.body?.cancel().catch(() => {});
       return { reason: res.status >= 300 && res.status < 400 || res.type === 'opaqueredirect' ? 'the document URL redirects, which madAuth does not follow' : `the document URL answered ${res.status}`, transient: res.status >= 500 };
     }
-    const text = await readLimited(res, MAX_DOCUMENT_BYTES).catch(() => null);
+    const text = await readLimited(res, MAX_DOCUMENT_BYTES).catch((e: Error) => e);
+    if (text instanceof Error) return { reason: `the document could not be read (${text.message})`, transient: true };
     if (text === null) return { reason: `the document is larger than ${MAX_DOCUMENT_BYTES / 1024} KB`, transient: false };
     let json: unknown;
     try {

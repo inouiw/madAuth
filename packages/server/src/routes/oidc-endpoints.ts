@@ -404,9 +404,10 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     const id = fromHeader?.id ?? form.client_id;
     const secret = fromHeader ? fromHeader.secret : form.client_secret;
     if (isUrlClientId(id ?? undefined)) {
-      // A third-party client is a public one, on a host an admin allows still; it sends no secret and no assertion.
+      // A third-party client is a public one, on a host an admin allows still; it sends no secret. A client assertion
+      // (private_key_jwt, which ChatGPT's document names too) is not checked: PKCE and the redirect URI bind the code.
       const setting = await thirdPartySetting();
-      if (!setting || clientIdUrlProblem(id!, setting.hosts) || secret || form.client_assertion !== undefined) return invalidClient();
+      if (!setting || clientIdUrlProblem(id!, setting.hosts) || secret) return invalidClient();
       return thirdPartyClient(id!);
     }
     const client = id ? await clients.find(id) : null;
@@ -494,6 +495,9 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     });
   };
 
+  /** The answer to a third-party client whose user disconnected it (or whose consent ended). */
+  const disconnected = (c: Context) => tokenError(c, 400, 'invalid_grant', 'The user disconnected this client.');
+
   /** A refresh token for a grant with the scope `offline_access`; none otherwise. */
   const refreshTokenFor = async (grant: Grant): Promise<string | null> =>
     grant.scope.split(' ').includes('offline_access') ? clients.startRefreshChain(grant) : null;
@@ -525,8 +529,9 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
       if (!user) return tokenError(c, 400, 'invalid_grant', 'The sign-in has ended.');
       const target = targetProblem(c, code, form);
       if (target) return target;
-      if (isUrlClientId(client.id)) await connections.markUsed(user.id, client.id);
-      return tokens(c, client, user, code, code.scope, await refreshTokenFor(code), code.nonce);
+      const refreshToken = await refreshTokenFor(code);
+      if (isUrlClientId(client.id) && !(await connections.connected(user.id, client.id, user.sessionVersion))) return disconnected(c);
+      return tokens(c, client, user, code, code.scope, refreshToken, code.nonce);
     }
 
     if (form.grant_type === DEVICE_GRANT) {
@@ -561,7 +566,7 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
       const target = targetProblem(c, used.chain, form);
       if (target) return target;
       if (!isUrlClientId(client.id)) return tokens(c, client, user, used.chain, asked.join(' '), used.token, null);
-      await connections.markUsed(user.id, client.id);
+      if (!(await connections.connected(user.id, client.id, user.sessionVersion))) return disconnected(c);
       return tokens(c, client, user, used.chain, (await stillAllowed(asked, user)).join(' '), used.token, null);
     }
 

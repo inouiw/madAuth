@@ -18,7 +18,7 @@ madAuth fetches a URL that comes from the request, so it guards against server-s
 - **No redirects:** a 3xx answer is refused, never followed, so an allowed host can't send madAuth elsewhere.
 - **No private addresses:** the host is resolved first, and madAuth doesn't fetch when any of its addresses is this computer, a private network, link-local (such as the cloud metadata address `169.254.169.254`) or another special-use range (RFC 6890), also as an IPv4 address in IPv6. The fetch resolves the host again, so a host that answers differently the second time (DNS rebinding) could still reach such an address; that takes control of an allowed host's DNS, and the answer would have to be a valid document for its URL.
 - **Small and quick:** at most 10 KB, within 5 seconds.
-- **No cache of failures:** an unusable answer is not kept, so a host can't make madAuth remember a bad document; a document that worked stays usable for a day while the host fails, so an outage there doesn't disconnect users.
+- **Failures:** an unusable answer (a redirect, a 4xx, too large, not JSON, not valid) is remembered for a minute only, so anyone who names made-up client IDs on an allowed host gets at most one fetch per URL a minute, and a fixed document works again quickly; a transient failure (no answer, a 5xx, a timeout) isn't remembered, and a document that worked stays usable for a day while the host fails, so an outage there doesn't disconnect users.
 
 ## Public clients with PKCE and exact redirect URIs
 
@@ -40,7 +40,7 @@ A chat app runs in the browser or as an app: it can't keep a secret. madAuth tak
 
 ## Ending a connection
 
-- **The user disconnects** a chat app in your app (`Madauth.connections.revoke`): its consent, its refresh tokens and its unused codes go at once, without a recent sign-in, since it only takes access away. Its last access token works until it expires, within 15 minutes.
+- **The user disconnects** a chat app in your app (`Madauth.connections.revoke`): its consent, its refresh tokens and its unused codes go at once, without a recent sign-in, since it only takes access away. Every code exchange and refresh checks the consent after writing the new refresh token, so one that ran at the same time as the disconnect gets `invalid_grant` and its token goes too. Its last access token works until it expires, within 15 minutes.
 - **A refresh token used twice ends its chain** (RFC 9700): whoever holds the newer one, the chat app or whoever took a token, connects again.
 - **What ends the sessions ends the connections:** a password reset or change, resetting the user's sign-in, ending the user's other sessions and deleting the account. The consent carries the user's session version, as the refresh tokens do, so the chat app asks for consent again after a new sign-in.
 - **An admin takes a host off the list:** its chat apps can't authorize or refresh any more (`invalid_client`).

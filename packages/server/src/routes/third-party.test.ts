@@ -6,6 +6,7 @@ import { createLocalJWKSet, decodeJwt, jwtVerify } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_ORIGIN, ISSUER, cookies, keyService, passwordApp, post, setClaims, signUpVerified } from '../test/helpers.js';
 import { Users } from '../users.js';
+import { Connections } from '../connections.js';
 import { CHATGPT_DOC, CHATGPT_ID, CLAUDE_CODE_DOC, CLAUDE_CODE_ID } from '../test/third-party.js';
 
 const RESOURCE = 'https://projectmatch.io/mcp';
@@ -402,6 +403,29 @@ describe('connections', () => {
     expect((await made.app.request('/auth/connections')).status).toBe(401);
   });
 
+  it('CC18: a client assertion (ChatGPT names private_key_jwt) is not checked; tokens a disconnect at the same time missed don\'t work', async () => {
+    const made = await withChats();
+    const request = authorizeUrl();
+    const back = await consentAndBack(made, request.url);
+    const assertion = { client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer', client_assertion: 'e30.e30.x' };
+    const res = await exchange(made, back, request.verifier, assertion);
+    expect(res.status).toBe(200);
+    const tokens = await res.json();
+
+    // The consent goes as if a disconnect ran while this refresh was under way: the rotated token goes too.
+    await made.store.delete('oidcConsent', { clientId: CHATGPT_ID });
+    const refresh = await tokenRequest(made, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CHATGPT_ID });
+    expect(await refresh.json()).toMatchObject({ error: 'invalid_grant', error_description: 'The user disconnected this client.' });
+    expect(await made.store.findMany('oidcRefreshToken', { clientId: CHATGPT_ID })).toEqual([]);
+
+    // A code issued just before the disconnect gets no tokens either.
+    const again = authorizeUrl();
+    const code = await consentAndBack(made, again.url);
+    await made.store.delete('oidcConsent', { clientId: CHATGPT_ID });
+    expect((await (await exchange(made, code, again.verifier)).json()).error).toBe('invalid_grant');
+    expect(await made.store.findMany('oidcRefreshToken', { clientId: CHATGPT_ID })).toEqual([]);
+  });
+
   it('CC17: ending the other sessions, a sign-in reset and deleting the user end every connection', async () => {
     const made = await withChats();
     const tokens = await connect(made);
@@ -420,5 +444,12 @@ describe('connections', () => {
     await made.store.create('oidcAuthorization', { id: 'az_x', userId: grace.id, clientId: CHATGPT_ID, clientName: 'ChatGPT', logoUri: null, params: '{}', scope: 'openid', expiresAt: Date.now() + 1000 });
     await users.deleteById(grace.id);
     expect(await made.store.findMany('oidcAuthorization', { userId: grace.id })).toEqual([]);
+  });
+
+  it('CC19: expired authorizations of users who never came back go when another one starts', async () => {
+    const made = await withChats();
+    await made.store.create('oidcAuthorization', { id: 'az_old', userId: 'someone-else', clientId: CHATGPT_ID, clientName: 'ChatGPT', logoUri: null, params: '{}', scope: 'openid', expiresAt: Date.now() - 1 });
+    await new Connections(made.store).startPending({ userId: 'grace', clientId: CHATGPT_ID, clientName: 'ChatGPT', logoUri: null, params: '{}', scope: 'openid' });
+    expect(await made.store.findOne('oidcAuthorization', { id: 'az_old' })).toBeNull();
   });
 });

@@ -34,7 +34,7 @@ export interface StoreAdapter {
   scan(model: string, opts: { after?: string; limit: number }): Promise<Row[]>;
   /**
    * Optional: deletes the records of a model whose `expiry` field (see {@link FieldDef}) is at or before `now`, and
-   * resolves to how many. madAuth calls it now and then for the models that have such a field (the sessions), so
+   * resolves to how many. madAuth calls it now and then for the models that have such a field (the sessions, the authorizations that wait for consent), so
    * the records of users who never come back go too. A store that deletes them by itself (DynamoDB's TTL) or
    * leaves them doesn't need it: madAuth never reads an expired record as valid.
    */
@@ -365,7 +365,7 @@ export const madauthSchema = {
         params: { type: 'string' },
         /** The scopes asked for, separated by spaces. */
         scope: { type: 'string' },
-        expiresAt: { type: 'number' },
+        expiresAt: { type: 'number', expiry: true },
       },
     },
     /**
