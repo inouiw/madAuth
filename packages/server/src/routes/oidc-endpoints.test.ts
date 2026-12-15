@@ -5,7 +5,7 @@ import * as oidc from 'openid-client';
 import { createLocalKeyService } from '../key-service.js';
 import { generateSigningKey } from '../keys.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { REFRESH_TOKEN_TTL_MS } from '../oidc-clients.js';
+import { REFRESH_TOKEN_GRACE_MS, REFRESH_TOKEN_TTL_MS } from '../oidc-clients.js';
 import { APP_ORIGIN, CLIENT_ID, ISSUER, cookies, googleIdToken, googleJwks, passwordApp, post, setClaims, signUpVerified, linkAndCode, signingKey } from '../test/helpers.js';
 import { Users } from '../users.js';
 
@@ -104,6 +104,8 @@ describe('madAuth as an OpenID Connect provider', () => {
     const confidential = await addClient(made);
     expect(confidential.clientSecret).toMatch(/^mcs_/);
     expect(confidential.client).toMatchObject({ name: 'Grafana', public: false, redirectUris: [REDIRECT_URI], postLogoutRedirectUris: [LOGOUT_URI] });
+    // Added later, also by the clock: the list is by the time they were added.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 1 });
     // A native app: its own scheme, and this computer at any port.
     const native = await addClient(made, { name: 'Editor', public: true, redirectUris: ['vscode://madauth.signin/callback', 'http://127.0.0.1/callback'] });
     expect(native.clientSecret).toBeUndefined();
@@ -191,16 +193,80 @@ describe('madAuth as an OpenID Connect provider', () => {
     await expect(oidc.refreshTokenGrant(config, noOpenid.refresh_token!, { scope: 'openid email address' })).rejects.toMatchObject({ error: 'invalid_scope' });
   });
 
-  it('OP5: a refresh token works once; using an old one ends the whole chain', async () => {
+  it('OP5: a refresh token works once; using an old one ends the whole chain and is logged without the token', async () => {
     const made = await withAdmin();
     const { client, clientSecret } = await addClient(made);
     const config = await relyingParty(made.app, client.id, clientSecret);
     const first = await signInAt(made, config);
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const second = await oidc.refreshTokenGrant(config, first.refresh_token!);
+    expect(log).not.toHaveBeenCalled();
 
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + REFRESH_TOKEN_GRACE_MS + 1000 });
     await expect(oidc.refreshTokenGrant(config, first.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+    const line = String(log.mock.calls[0]![0]);
+    expect(line).toMatch(/^\[madauth\] Refresh refused for the client "/);
+    expect(line).toContain(client.id);
+    expect(line).toContain(first.claims()!.sub);
+    expect(line).toMatch(/the token was used before.* 6[1-5] s ago/);
+    for (const part of [first, second].flatMap((tokens) => tokens.refresh_token!.split('.'))) expect(line).not.toContain(part);
     // The newer token went with it: whoever took the old one can't go on, nor can the client.
     await expect(oidc.refreshTokenGrant(config, second.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+    expect(String(log.mock.calls[1]![0])).toContain('the token is unknown');
+  });
+
+  it('OP18: the token used last gives the same new one again for a minute, also when two requests come at once', async () => {
+    const made = await withAdmin();
+    const { client, clientSecret } = await addClient(made);
+    const config = await relyingParty(made.app, client.id, clientSecret);
+    const first = await signInAt(made, config);
+    const start = Date.now();
+    const atOnce = await Promise.all([1, 2, 3].map(() => oidc.refreshTokenGrant(config, first.refresh_token!)));
+    expect(new Set(atOnce.map((tokens) => tokens.refresh_token)).size).toBe(1);
+
+    // The answer got lost: the client tries again. That doesn't prolong the minute.
+    vi.useFakeTimers({ toFake: ['Date'], now: start + 40_000 });
+    const again = await oidc.refreshTokenGrant(config, first.refresh_token!);
+    expect(again.refresh_token).toBe(atOnce[0]!.refresh_token);
+    expect(again.access_token).toBeTruthy();
+    const third = await oidc.refreshTokenGrant(config, again.refresh_token!);
+    expect(third.refresh_token).not.toBe(again.refresh_token);
+
+    // Once the new token was used, the one before it ends the chain, also within the minute.
+    await expect(oidc.refreshTokenGrant(config, first.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+    await expect(oidc.refreshTokenGrant(config, third.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+  });
+
+  it('OP19: a retry does not prolong the minute, and a made-up secret ends the chain at once', async () => {
+    const made = await withAdmin();
+    const { client, clientSecret } = await addClient(made);
+    const config = await relyingParty(made.app, client.id, clientSecret);
+    const start = Date.now();
+    const first = await signInAt(made, config);
+    await oidc.refreshTokenGrant(config, first.refresh_token!);
+    vi.useFakeTimers({ toFake: ['Date'], now: start + 40_000 });
+    await oidc.refreshTokenGrant(config, first.refresh_token!);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 40_000 });
+    await expect(oidc.refreshTokenGrant(config, first.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+
+    const other = await signInAt(made, config);
+    const next = await oidc.refreshTokenGrant(config, other.refresh_token!);
+    await expect(oidc.refreshTokenGrant(config, `${other.refresh_token!.split('.')[0]}.made-up`)).rejects.toMatchObject({ error: 'invalid_grant' });
+    await expect(oidc.refreshTokenGrant(config, next.refresh_token!)).rejects.toMatchObject({ error: 'invalid_grant' });
+  });
+
+  it('OP20: the minute also holds across a rotation of the hash key', async () => {
+    const before = await createLocalKeyService([signingKey]);
+    const after = await createLocalKeyService([await generateSigningKey(), signingKey]);
+    let now = before;
+    const made = await withAdmin({ keyService: { ...before, mac: (data) => now.mac(data), macs: (data) => now.macs(data) } });
+    const { client, clientSecret } = await addClient(made);
+    const config = await relyingParty(made.app, client.id, clientSecret);
+    const first = await signInAt(made, config);
+    const second = await oidc.refreshTokenGrant(config, first.refresh_token!);
+    now = after;
+    expect((await oidc.refreshTokenGrant(config, first.refresh_token!)).refresh_token).toBe(second.refresh_token);
+    expect((await oidc.refreshTokenGrant(config, second.refresh_token!)).refresh_token).toBeTruthy();
   });
 
   it('OP6: refresh tokens last 30 days after their last use', async () => {

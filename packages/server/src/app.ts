@@ -225,7 +225,7 @@ export function createApp(config: MadauthConfig): Hono {
   const admins = new Admins(settings, users);
   const setup = new Setup(settings, users, keys, issuer);
   const apiKeys = new ApiKeys(config.store);
-  const oidcClients = new OidcClients(config.store);
+  const oidcClients = new OidcClients(config.store, keys);
   const scopeCatalog = new ScopeCatalog(config.apiKeyScopesUrl, config.scopesFetch);
   const connections = new Connections(config.store);
   const clientDocuments = new ClientMetadataDocuments(config.clientMetadataFetch, config.clientMetadataResolve);

@@ -508,12 +508,22 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     return user && user.sessionVersion === grant.sessionVersion ? user : null;
   };
 
+  /**
+   * Logs why a client got no new tokens for its refresh token: the user sees only that the client asks them to sign
+   * in again. Never the token. The client ID may be anyone's text, so it is quoted and cut.
+   */
+  const refreshRefused = (clientId: string | undefined, why: string, userId?: string) =>
+    console.warn(`[madauth] Refresh refused for the client ${JSON.stringify((clientId ?? '').slice(0, 200))}${userId ? `, user ${userId}` : ''}: ${why}`);
+
   app.post(`${OIDC_PATH}token`, async (c) => {
     c.header('Cache-Control', 'no-store');
     c.header('Pragma', 'no-cache');
     const form = await paramsOf(c);
     const client = await authenticate(c, form);
-    if (client instanceof Response) return client;
+    if (client instanceof Response) {
+      if (form.grant_type === 'refresh_token') refreshRefused(form.client_id, 'the client is unknown or not allowed (any more), or its authentication is wrong.');
+      return client;
+    }
     // Before any grant is used up: a client set to RS256 whose key is gone gets server_error and keeps its code.
     const idTokenAlg = idTokenAlgOf(client);
     if (idTokenAlg !== SIGNING_ALG && !(await canSign(keys, idTokenAlg))) {
@@ -552,21 +562,36 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     }
 
     if (form.grant_type === 'refresh_token') {
-      const used = form.refresh_token ? await clients.useRefreshToken(form.refresh_token, client.id) : ({ error: 'invalid' } as const);
-      if ('error' in used) return tokenError(c, 400, 'invalid_grant', 'The refresh token is unknown, expired or was used already.');
+      const used = form.refresh_token ? await clients.useRefreshToken(form.refresh_token, client.id) : ({ error: 'unknown' } as const);
+      if ('error' in used) {
+        if (used.error === 'unknown') refreshRefused(client.id, 'the token is unknown, or its connection ended before.');
+        else if (used.error === 'expired') refreshRefused(client.id, 'the token was not used for 30 days.', used.userId);
+        else refreshRefused(client.id, `the token was used before, so its connection ends. The newest token was given out ${Math.round(used.sinceLastUseMs / 1000)} s ago.`, used.userId);
+        return tokenError(c, 400, 'invalid_grant', 'The refresh token is unknown, expired or was used already.');
+      }
       const user = await userOf(used.chain);
       if (!user) {
         await clients.endRefreshChain(used.chain.id);
+        refreshRefused(client.id, "the user's sessions ended, e.g. with a password reset, or the user was deleted.", used.chain.userId);
         return tokenError(c, 400, 'invalid_grant', "The user's sessions ended: they sign in again.");
       }
       // A client may ask for fewer scopes than it was granted, never for more.
       const granted = used.chain.scope.split(' ');
       const asked = form.scope === undefined ? granted : form.scope.split(' ').filter(Boolean);
-      if (!asked.every((scope) => granted.includes(scope))) return tokenError(c, 400, 'invalid_scope', 'scope asks for more than was granted.');
+      if (!asked.every((scope) => granted.includes(scope))) {
+        refreshRefused(client.id, 'it asks for more scopes than were granted.', user.id);
+        return tokenError(c, 400, 'invalid_scope', 'scope asks for more than was granted.');
+      }
       const target = targetProblem(c, used.chain, form);
-      if (target) return target;
+      if (target) {
+        refreshRefused(client.id, 'it asks for another resource than was granted.', user.id);
+        return target;
+      }
       if (!isUrlClientId(client.id)) return tokens(c, client, user, used.chain, asked.join(' '), used.token, null);
-      if (!(await connections.connected(user.id, client.id, user.sessionVersion))) return disconnected(c);
+      if (!(await connections.connected(user.id, client.id, user.sessionVersion))) {
+        refreshRefused(client.id, 'the user disconnected it.', user.id);
+        return disconnected(c);
+      }
       return tokens(c, client, user, used.chain, (await stillAllowed(asked, user)).join(' '), used.token, null);
     }
 

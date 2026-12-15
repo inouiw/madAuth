@@ -1,5 +1,10 @@
 # Upgrading
 
+## To 0.7.12
+
+- **A refresh token may come twice within a minute.** When the answer got lost or an application refreshed in two processes at once, the second use ended the connection, and the user had to sign in again ("Sign-in expired" in a chat app). Now the token used last gets the same new token again for a minute, until the new one is used; any other second use still ends the chain. See [Tokens](server.md#openid-connect-provider). Nothing to change, and no new schema version. The key service's hash keys (`mac`, `macs`) now also make the new refresh tokens.
+- **Refused refreshes are logged**, with the client ID, the user's id and why: `[madauth] Refresh refused for the client …`.
+
 ## To 0.7.11
 
 - **New: `Madauth.showConsentDialog({ id })`,** your app's consent page for chat apps in madAuth's dialog: with `id` from `madauth_consent`, it shows who asks (the name with its host) and what each scope allows, signs the user in first when needed, and sends the browser on with the answer. It resolves with `{ approved }`; the event `madauth-consent-decided` carries the chat app and `redirectTo`. A consent page built on `Madauth.consent` keeps working. New texts `consentView`.
