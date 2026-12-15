@@ -1,6 +1,7 @@
 // madAuth as an OpenID Connect provider: the applications (clients) admins register, the authorization codes
 // and the refresh tokens. The endpoints are in routes/oidc-endpoints.ts; see "OpenID Connect provider" in docs/server.md.
 import { createHash, randomBytes } from 'node:crypto';
+import type { KeyService } from './key-service.js';
 import { RSA_SIGNING_ALG, SIGNING_ALG, type SigningAlg } from './keys.js';
 import { safeEqual } from './password.js';
 import type { Row, StoreAdapter } from './store/schema.js';
@@ -16,6 +17,12 @@ export const ID_TOKEN_TTL_S = 60 * 60;
 
 /** How long a refresh token works after its last use: every use gives a new one, for another 30 days. */
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * How long the refresh token used last may come again and gets the same new token: the answer got lost, or two
+ * processes of the client refreshed at once. After that, or once the new token was used, it ends the chain.
+ */
+export const REFRESH_TOKEN_GRACE_MS = 60 * 1000;
 
 /**
  * The scopes madAuth knows; a client asks for `openid` and any of the others, and unknown ones are left out.
@@ -250,7 +257,7 @@ export interface StoredCode {
   resource: string | null;
 }
 
-/** A chain of refresh tokens: `hash` is the SHA-256 of its only token that works, each use replaces it. */
+/** A chain of refresh tokens: `hash` is the SHA-256 of its newest token's secret; each use replaces it. */
 export interface StoredRefreshToken {
   /** The chain's id, the first part of each of its tokens. */
   id: string;
@@ -272,16 +279,34 @@ export interface StoredRefreshToken {
 /** What a sign-in grants a client, carried from the code to the refresh tokens. */
 export type Grant = Pick<StoredCode, 'clientId' | 'userId' | 'scope' | 'authTime' | 'amr' | 'sessionVersion' | 'resource'>;
 
-/** What using a refresh token came to: the chain with its new token; `reused` when an old token came, which ended the chain. */
-export type RefreshResult = { chain: StoredRefreshToken; token: string } | { error: 'invalid' | 'reused' };
+/**
+ * What using a refresh token came to: the chain with its new token, or why there is none. `reused`: an old token
+ * came, which ended the chain, `sinceLastUseMs` after the chain got its newest token.
+ */
+export type RefreshResult =
+  | { chain: StoredRefreshToken; token: string }
+  | { error: 'unknown' }
+  | { error: 'expired'; userId: string }
+  | { error: 'reused'; userId: string; sinceLastUseMs: number };
 
 const refreshTokenOf = (id: string, secret: string) => `${id}.${secret}`;
+
+/**
+ * What the secret after `secret` in the chain `id` is the keyed hash of. So the same token gives the same next one,
+ * which needs no storing (the store has hashes only) and which nobody can compute without the hash key. The label
+ * keeps it apart from the codes that are hashed with the same key (password.ts).
+ */
+const nextSecretInput = (id: string, secret: string) => Buffer.from(`madauth refresh token:${id}:${secret}`);
 
 /** The grant of a code or a chain, without the rest of the record. */
 const grantOf = ({ clientId, userId, scope, authTime, amr, sessionVersion, resource }: Grant): Grant => ({ clientId, userId, scope, authTime, amr, sessionVersion, resource: resource ?? null });
 
 export class OidcClients {
-  constructor(private readonly store: StoreAdapter) {}
+  /** `keys` make the refresh tokens' successors (see {@link useRefreshToken}). */
+  constructor(
+    private readonly store: StoreAdapter,
+    private readonly keys: KeyService,
+  ) {}
 
   /** Every client, oldest first. */
   async list(): Promise<StoredClient[]> {
@@ -500,31 +525,47 @@ export class OidcClients {
 
   /**
    * Uses a refresh token of `clientId`: its chain gets a new token, for another 30 days, and the token used stops
-   * working. A token that was used before ends its whole chain: whoever holds the newer one (the client, or whoever
-   * took it) must sign in again (RFC 9700, section 4.14.2).
+   * working. If it comes again within {@link REFRESH_TOKEN_GRACE_MS} and the new token wasn't used yet, the answer is
+   * that same new token. Any other token that was used before ends its whole chain: whoever holds the newest one
+   * (the client, or whoever took it) must sign in again (RFC 9700, section 4.14.2).
    */
   async useRefreshToken(token: string, clientId: string): Promise<RefreshResult> {
     const [id, secret, ...rest] = token.split('.');
-    if (!id || !secret || rest.length) return { error: 'invalid' };
-    const chain = (await this.store.findOne('oidcRefreshToken', { id })) as StoredRefreshToken | null;
-    if (!chain || chain.clientId !== clientId) return { error: 'invalid' };
-    if (!safeEqual(sha256(secret), chain.hash)) {
-      await this.store.delete('oidcRefreshToken', { id });
-      return { error: 'reused' };
-    }
+    if (!id || !secret || rest.length) return { error: 'unknown' };
+    const chain = await this.findChain(id, clientId);
+    if (!chain) return { error: 'unknown' };
     const now = Date.now();
+    if (!safeEqual(sha256(secret), chain.hash)) return this.useAgain(chain, secret);
     if (chain.expiresAt <= now) {
-      await this.store.delete('oidcRefreshToken', { id });
-      return { error: 'invalid' };
+      await this.endRefreshChain(id);
+      return { error: 'expired', userId: chain.userId };
     }
-    const next = randomBytes(32).toString('base64url');
+    const next = Buffer.from(await this.keys.mac(nextSecretInput(id, secret))).toString('base64url');
     const patch = { hash: sha256(next), expiresAt: now + REFRESH_TOKEN_TTL_MS, lastUsedAt: now };
-    // Only if no other request used the token meanwhile: two uses of one token, one of them comes too late.
+    // Only if no other request used the token meanwhile: then that one gave it its successor.
     if ((await this.store.update('oidcRefreshToken', { id, hash: chain.hash }, patch)) !== 1) {
-      await this.store.delete('oidcRefreshToken', { id });
-      return { error: 'reused' };
+      const changed = await this.findChain(id, clientId);
+      return changed ? this.useAgain(changed, secret) : { error: 'unknown' };
     }
     return { chain: { ...chain, ...patch }, token: refreshTokenOf(id, next) };
+  }
+
+  private async findChain(id: string, clientId: string): Promise<StoredRefreshToken | null> {
+    const chain = (await this.store.findOne('oidcRefreshToken', { id })) as StoredRefreshToken | null;
+    return chain && chain.clientId === clientId ? chain : null;
+  }
+
+  /** A token that isn't the chain's newest: the newest again if it came right after this one, else the end of the chain. */
+  private async useAgain(chain: StoredRefreshToken, secret: string): Promise<RefreshResult> {
+    const sinceLastUseMs = Date.now() - chain.lastUsedAt;
+    if (sinceLastUseMs <= REFRESH_TOKEN_GRACE_MS) {
+      // With every hash key: the newest may have changed since.
+      const successors = (await this.keys.macs(nextSecretInput(chain.id, secret))).map((mac) => Buffer.from(mac).toString('base64url'));
+      const newest = successors.find((successor) => safeEqual(sha256(successor), chain.hash));
+      if (newest) return { chain, token: refreshTokenOf(chain.id, newest) };
+    }
+    await this.endRefreshChain(chain.id);
+    return { error: 'reused', userId: chain.userId, sinceLastUseMs };
   }
 
   /** Ends a chain, e.g. one whose user's sessions ended. */

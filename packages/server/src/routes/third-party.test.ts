@@ -31,6 +31,7 @@ const SCOPE = 'openid offline_access matches:read profile:read applications:writ
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** The chat apps' hosts, publishing their documents; `docs` can be changed by a test. */
@@ -360,7 +361,9 @@ describe('what a chat app can’t do', () => {
     const request = authorizeUrl();
     const again = await (await exchange(made, location(await get(made, request.url)), request.verifier)).json();
     expect((await setThirdParty(made, { ...SETTING, hosts: ['claude.ai'] })).status).toBe(200);
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect((await refresh(again.refresh_token)).status).toBe(401);
+    expect(String(log.mock.calls.at(-1)![0])).toContain(`"${CHATGPT_ID}": the client is unknown or not allowed (any more)`);
   });
 
   it('CC14: a scope the admin no longer allows, or whose role the user lost, drops out at the refresh', async () => {
@@ -388,6 +391,7 @@ describe('registered applications', () => {
 
 describe('connections', () => {
   it('CC16: the user lists their connected chat apps and ends one: its refresh tokens and the consent go', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const made = await withChats();
     const tokens = await connect(made);
     const list = await (await get(made, '/auth/connections')).json();
@@ -399,11 +403,13 @@ describe('connections', () => {
     expect((await (await get(made, '/auth/connections')).json()).connections).toEqual([]);
     const refresh = await tokenRequest(made, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CHATGPT_ID });
     expect((await refresh.json()).error).toBe('invalid_grant');
+    expect(String(log.mock.calls.at(-1)![0])).toBe(`[madauth] Refresh refused for the client "${CHATGPT_ID}": the token is unknown, or its connection ended before.`);
     expect(location(await get(made, authorizeUrl().url)).searchParams.get('madauth_consent')).toMatch(/^az_/);
     expect((await made.app.request('/auth/connections')).status).toBe(401);
   });
 
   it('CC18: a client assertion (ChatGPT names private_key_jwt) is not checked; tokens a disconnect at the same time missed don\'t work', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const made = await withChats();
     const request = authorizeUrl();
     const back = await consentAndBack(made, request.url);
@@ -416,6 +422,7 @@ describe('connections', () => {
     await made.store.delete('oidcConsent', { clientId: CHATGPT_ID });
     const refresh = await tokenRequest(made, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CHATGPT_ID });
     expect(await refresh.json()).toMatchObject({ error: 'invalid_grant', error_description: 'The user disconnected this client.' });
+    expect(String(log.mock.calls.at(-1)![0])).toContain('the user disconnected it.');
     expect(await made.store.findMany('oidcRefreshToken', { clientId: CHATGPT_ID })).toEqual([]);
 
     // A code issued just before the disconnect gets no tokens either.
