@@ -387,12 +387,18 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
 
   const tokenError = (c: Context, status: 400 | 401 | 500, error: string, description: string) => c.json({ error, error_description: description }, status);
 
-  /** The client the request authenticates, by its secret (HTTP Basic or in the form) or, for a public client, its ID alone. */
-  const authenticate = async (c: Context, form: Record<string, string>): Promise<StoredClient | Response> => {
-    const header = c.req.header('authorization');
+  /** The Authorization header's HTTP Basic value, decoded (null without one), and the client's ID and secret in it, if it has both. */
+  const basicCredentials = (header: string | undefined) => {
     const basic = header?.toLowerCase().startsWith('basic ') ? Buffer.from(header.slice(6).trim(), 'base64').toString('utf8') : null;
     const separator = basic?.indexOf(':') ?? -1;
     const fromHeader = basic !== null && separator > 0 ? { id: formDecoded(basic.slice(0, separator)), secret: formDecoded(basic.slice(separator + 1)) } : null;
+    return { basic, fromHeader };
+  };
+
+  /** The client the request authenticates, by its secret (HTTP Basic or in the form) or, for a public client, its ID alone. */
+  const authenticate = async (c: Context, form: Record<string, string>): Promise<StoredClient | Response> => {
+    const header = c.req.header('authorization');
+    const { basic, fromHeader } = basicCredentials(header);
     const invalidClient = () => {
       if (header !== undefined) c.header('WWW-Authenticate', 'Basic realm="madauth"');
       return tokenError(c, 401, 'invalid_client', 'The client is unknown, or its secret is wrong.');
@@ -521,12 +527,13 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     const form = await paramsOf(c);
     const client = await authenticate(c, form);
     if (client instanceof Response) {
-      if (form.grant_type === 'refresh_token') refreshRefused(form.client_id, 'the client is unknown or not allowed (any more), or its authentication is wrong.');
+      if (form.grant_type === 'refresh_token') refreshRefused(basicCredentials(c.req.header('authorization')).fromHeader?.id ?? form.client_id, 'the client is unknown or not allowed (any more), or its authentication is wrong.');
       return client;
     }
     // Before any grant is used up: a client set to RS256 whose key is gone gets server_error and keeps its code.
     const idTokenAlg = idTokenAlgOf(client);
     if (idTokenAlg !== SIGNING_ALG && !(await canSign(keys, idTokenAlg))) {
+      if (form.grant_type === 'refresh_token') refreshRefused(client.id, `its ID tokens are signed with ${idTokenAlg}, but the key service has no such key any more.`);
       return tokenError(c, 500, 'server_error', `This application's ID tokens are signed with ${idTokenAlg}, but the key service has no such key any more.`);
     }
 

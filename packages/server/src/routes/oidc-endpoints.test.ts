@@ -305,6 +305,11 @@ describe('madAuth as an OpenID Connect provider', () => {
     const wrong = await exchange({}, { Authorization: `Basic ${btoa(`${confidential.client.id}:mcs_wrong`)}` });
     expect(wrong.status).toBe(401);
     expect(wrong.headers.get('www-authenticate')).toContain('Basic');
+    // A refresh refused for it is logged with the client's ID, which is only in the header here.
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await exchange({ grant_type: 'refresh_token', refresh_token: 'x.y' }, { Authorization: `Basic ${btoa(`${confidential.client.id}:mcs_wrong`)}` })).status).toBe(401);
+    expect(String(log.mock.calls.at(-1)![0])).toContain(`"${confidential.client.id}"`);
+    expect(String(log.mock.calls.at(-1)![0])).not.toContain('mcs_wrong');
     // Another client can't use the code up.
     const other = await addClient(made, { name: 'Other' });
     expect((await exchange({ client_id: other.client.id, client_secret: other.clientSecret! })).status).toBe(400);
