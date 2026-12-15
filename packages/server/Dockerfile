@@ -1,5 +1,8 @@
 # Build from the repository root: docker build -f packages/server/Dockerfile -t madauth-server .
-FROM node:22-alpine AS build
+# The build runs on the builder's own platform, not emulated: the bundle is JavaScript alone, the same for every
+# platform, and npm ci can hang under QEMU (it did for linux/arm64 in the release of 0.7.12). The classic builder
+# (docker build without buildx) knows no BUILDPLATFORM; "linux" is its own platform.
+FROM --platform=${BUILDPLATFORM:-linux} node:22-alpine AS build
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/server/package.json packages/server/
