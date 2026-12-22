@@ -201,7 +201,7 @@ describe('<madauth-login> and passkeys', () => {
     await settle();
 
     expect(text('h2')).toBe('Sign-in methods');
-    expect($$('.method').map((li) => li.dataset.method)).toEqual(['password', 'passkey']);
+    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'passkey']);
     expect(text('.method[data-method="passkey"] .label')).toBe('Laptop');
     // The key and the fingerprint, as on the sign-in view's button.
     expect($$('.method[data-method="passkey"] .icons svg')).toHaveLength(2);
@@ -210,13 +210,13 @@ describe('<madauth-login> and passkeys', () => {
     expect($('[data-add="password"]')).toBeNull();
 
     await click('.method[data-method="passkey"] [data-action="remove"]');
-    expect($$('.method').map((li) => li.dataset.method)).toEqual(['password']);
+    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password']);
     expect(text('.notice')).toBe('Removed.');
     // The password is her last way in now: it has no button to remove it.
     expect($('.method[data-method="password"] [data-action="remove"]')).toBeNull();
 
     await click('[data-add="email-link"]');
-    expect($$('.method').map((li) => li.dataset.method)).toEqual(['password', 'email-link']);
+    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'email-link']);
     expect($('[data-add="email-link"]')).toBeNull();
 
     await click('[data-add="passkey"]');
@@ -224,7 +224,7 @@ describe('<madauth-login> and passkeys', () => {
     await submit('passkey-setup');
     expect(text('h2')).toBe('Sign-in methods');
     expect(text('.notice')).toBe('Added.');
-    expect($$('.method').map((li) => li.dataset.method)).toEqual(['password', 'email-link', 'passkey']);
+    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'email-link', 'passkey']);
 
     await click('[data-action="done"]');
     expect(await result).toEqual({ isSuccess: true });

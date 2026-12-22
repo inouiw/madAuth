@@ -286,9 +286,12 @@ export interface AdminApi {
    * removes all their sign-in methods and second factors, ends their sessions and marks the address
    * unconfirmed. They sign up again with any method that is on and keep their id, claims and roles. Check
    * who is asking first: whoever proves the inbox next gets the account. An admin who resets themselves is
-   * signed out at the next session check. Fails with `forbidden`, `invalid_email` or `user_not_found`.
+   * signed out at the next session check. With `newEmail` the user gets that address first, unconfirmed, for
+   * someone who lost the inbox of their old one (e.g. their domain expired): they sign up again with the new one,
+   * and the old one is not told. Fails with `forbidden`, `invalid_email`, `user_not_found` or `email_taken`
+   * (another account has `newEmail`).
    */
-  resetSignIn(email: string): Promise<Result<{ userId: string }>>;
+  resetSignIn(email: string, options?: { newEmail?: string }): Promise<Result<{ userId: string }>>;
   /**
    * Deletes the user with this e-mail address for good, as if they never signed up: with all their sign-in methods,
    * claims, API keys and pending links. Their sessions end at the next session check, and the address can sign up
@@ -398,7 +401,8 @@ export function createAdminApi(core: Core): AdminApi {
     getSettings: () => call('settings/get', {}, settings),
     setSettings: (value) => call('settings/set', { methods: value.methods, password: value.password, loginUrl: value.loginUrl, thirdPartyClients: value.thirdPartyClients }, settings),
     setMethod: (method, setting) => call('settings/method', { method, setting }, settings),
-    resetSignIn: (email) => call('sign-in/reset', { email }, (data: { userId: string }) => ({ userId: data.userId })),
+    resetSignIn: (email, options = {}) =>
+      call('sign-in/reset', { email, ...(options.newEmail === undefined ? {} : { newEmail: options.newEmail }) }, (data: { userId: string }) => ({ userId: data.userId })),
     deleteUser: (email) => call('users/delete', { email }, (data: { userId: string }) => ({ userId: data.userId })),
     listApiKeys: (email) => call('api-keys/list', { email }, (data: { userId: string; apiKeys: ApiKeyInfo[] }) => ({ userId: data.userId, apiKeys: data.apiKeys })),
     revokeApiKey: (email, id) => call('api-keys/revoke', { email, id }, (data: { userId: string }) => ({ userId: data.userId })),

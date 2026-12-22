@@ -36,6 +36,7 @@ export type {
   CodeOptions,
   SignInWithAuthenticatorOptions,
 } from './scopes/authenticator.js';
+export type { EmailApi } from './scopes/email-change.js';
 export type { EmailLinkApi } from './scopes/email-link.js';
 export type { SmsApi } from './scopes/sms.js';
 export type { PasskeyApi, PasskeyInfo, PasskeySignInOptions, PasskeySignUpOptions } from './scopes/passkey.js';

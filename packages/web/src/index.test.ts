@@ -25,6 +25,7 @@ describe('@madauth/web', () => {
         'currentUser',
         'deleteAccount',
         'device',
+        'email',
         'emailLink',
         'getSession',
         'github',

@@ -18,7 +18,11 @@ export interface StoreAdapter {
   create(model: string, data: Row): Promise<boolean>;
   findOne(model: string, where: Where): Promise<Row | null>;
   findMany(model: string, where: Where, opts?: { limit?: number }): Promise<Row[]>;
-  /** Changes the given fields of the matching records. Resolves to the number of records changed. */
+  /**
+   * Changes the given fields of the matching records. Resolves to the number of records changed. A `unique`
+   * field may change too (a user's address, since version 19): a record whose new value another record has
+   * already is left as it was and not counted. Primary keys and indexed fields never change.
+   */
   update(model: string, where: Where, patch: Row): Promise<number>;
   /**
    * Deletes the matching records. Resolves to the number of records deleted; madAuth relies on this count
@@ -70,7 +74,7 @@ export interface Schema {
 
 /** The records madAuth stores. Timestamps are milliseconds since 1970. */
 export const madauthSchema = {
-  version: 18,
+  version: 19,
   models: {
     /** Someone who signed in, whichever way: the e-mail address is the identity shared by the sign-in methods. */
     user: {
@@ -186,7 +190,7 @@ export const madauthSchema = {
         createdAt: { type: 'number' },
       },
     },
-    /** A pending e-mail verification, password reset, sign-in link or SMS code. `id` is the SHA-256 of the link token. */
+    /** A pending e-mail verification, password reset, sign-in link, address change or SMS code. `id` is the SHA-256 of the link token. */
     verification: {
       fields: {
         id: { type: 'string', primaryKey: true },
@@ -195,6 +199,8 @@ export const madauthSchema = {
         codeHash: { type: 'string' },
         attempts: { type: 'number' },
         expiresAt: { type: 'number' },
+        /** The new address of an address change (purpose `change`), as the user typed it; empty for the other purposes (since version 19). */
+        email: { type: 'string', nullable: true },
       },
     },
     /**

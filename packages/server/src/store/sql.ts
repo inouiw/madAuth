@@ -183,6 +183,11 @@ const upgrades: { version: number; sql: (dialect: SqlDialect) => string }[] = [
         createTablesSql(dialect, { version: 18, models: { oidcConsent: madauthSchema.models.oidcConsent, oidcAuthorization: madauthSchema.models.oidcAuthorization } }),
       ].join('\n'),
   },
+  {
+    // Changing the address: the new one waits in the change's verification until its inbox confirms it.
+    version: 19,
+    sql: (dialect) => `ALTER TABLE ${tableName('verification')} ADD COLUMN ${columnName('email')} ${columnType(dialect, madauthSchema.models.verification.fields.email)};`,
+  },
 ];
 
 /**

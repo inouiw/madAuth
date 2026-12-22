@@ -122,8 +122,17 @@ export async function openPostgresAdapter(url: string, options: PostgresAdapterO
       const names = Object.keys(patch);
       if (!names.length) return 0;
       const w = whereSql(fields, where, names.length + 1);
-      const sql = `UPDATE ${tableName(model)} SET ${names.map((f, i) => `${column(fields, f)} = $${i + 1}`).join(', ')}${w.sql}`;
-      return (await query(sql, [...names.map((f) => patch[f]), ...w.params])).rowCount;
+      const values = names.map((f) => patch[f]);
+      // A unique value another record has leaves the record as it was, uncounted: the statement checks first. Two
+      // requests that give two records the same value at the same moment both pass that check; the second one's
+      // unique violation (SQLSTATE 23505) then means the same.
+      const unique = names.flatMap((f, i) => (fields[f]?.unique && values[i] !== null ? [{ f, i }] : []));
+      const id = column(fields, Object.keys(fields).find((field) => fields[field].primaryKey)!);
+      const table = tableName(model);
+      const free = unique.map(({ f, i }) => ` AND NOT EXISTS (SELECT 1 FROM ${table} AS other WHERE other.${column(fields, f)} = $${i + 1} AND other.${id} <> ${table}.${id})`).join('');
+      const sql = `UPDATE ${table} SET ${names.map((f, i) => `${column(fields, f)} = $${i + 1}`).join(', ')}${w.sql || ' WHERE TRUE'}${free}`;
+      const taken = (e: unknown) => (unique.length && (e as { code?: unknown } | null)?.code === '23505' ? { rows: [], rowCount: 0 } : Promise.reject(e));
+      return (await query(sql, [...values, ...w.params]).catch(taken)).rowCount;
     },
 
     async delete(model, where) {

@@ -4,7 +4,7 @@ import { cors } from 'hono/cors';
 import { Admins } from './admins.js';
 import { ApiKeys, MADAUTH_SCOPES, ScopeCatalog, apiKeyInfo, grantedScopes, type MadauthScope } from './api-keys.js';
 import { ADMIN_ROLE, claimsFromJson, isAdmin, parseClaims, sameClaims } from './claims.js';
-import { methodConfig, sendsVerificationEmails, type MadauthConfig } from './config.js';
+import { methodConfig, sendsEmailChanges, sendsVerificationEmails, type MadauthConfig } from './config.js';
 import { importAppleKey } from './apple.js';
 import { MAX_PROVIDERS, Providers, importProviders, isProviderMethodKind, parseProviderFields, parseProviderKind, providerOf, type ProviderKind, type StoredProvider } from './providers.js';
 import { SETUP_TOKEN_PREFIX, Setup } from './setup.js';
@@ -12,6 +12,7 @@ import { discover, keysCache } from './oidc.js';
 import type { JWTVerifyGetKey } from 'jose';
 import type { KeyService } from './key-service.js';
 import { isValidEmail, normalizeEmail } from './password.js';
+import { claimAddress, emailChangeRoutes, emailTaken } from './routes/email-change.js';
 import { emailRoutes } from './routes/email.js';
 import { emailLinkRoutes } from './routes/email-link.js';
 import { appleRoutes, revokeAppleGrant } from './routes/apple.js';
@@ -232,6 +233,7 @@ export function createApp(config: MadauthConfig): Hono {
   const sessions = new Sessions(config.store, renewalTtlSeconds * 1000);
   const device = (c: Context) => deviceOf(c, config.clientIpHeader);
   const emailVerification = sendsVerificationEmails(config);
+  const emailChange = sendsEmailChanges(config);
 
   // GOOGLE_* and GITHUB_* of madAuth before 0.7 become providers once, before the first request reads them. A
   // failed import is logged and tried again a minute later; the requests go on meanwhile, without those providers.
@@ -320,7 +322,8 @@ export function createApp(config: MadauthConfig): Hono {
   const checked = async (claims: SessionClaims): Promise<{ user: MadauthUser; stored: StoredUser } | null> => {
     const stored = await users.findById(claims.sub);
     if (!stored || stored.sessionVersion !== claims.sv) return null;
-    const { claims: _, ...user } = userFromClaims(claims);
+    // The address is read again too: one the user changed shows the next time the app checks the session.
+    const { claims: _, ...user } = { ...userFromClaims(claims), email: stored.email };
     const current = claimsFromJson(stored.claims);
     return { user: Object.keys(current).length ? { ...user, claims: current } : user, stored };
   };
@@ -362,15 +365,15 @@ export function createApp(config: MadauthConfig): Hono {
 
   /**
    * The user of the request's session and when they signed in, or null if there is none or it has ended. A
-   * session token that is missing, expired, past half of its lifetime or carries outdated claims is replaced on
-   * the way, if the request has a valid renewal token: the user and their claims are checked again, and new
-   * cookies are set.
+   * session token that is missing, expired, past half of its lifetime or carries outdated claims or an outdated
+   * address is replaced on the way, if the request has a valid renewal token: the user and their claims are
+   * checked again, and new cookies are set.
    */
   const currentSignIn = async (c: Context): Promise<SignIn | null> => {
     const session = await tokenClaims(c, SESSION_COOKIE, SESSION_TYP);
     // The claims are read again, so a change shows the next time the app checks the session.
     const user = session ? await checked(session) : null;
-    if (session && user && sameClaims(user.user.claims, session.claims) && Date.now() / 1000 - session.iat <= sessionTtlSeconds / 2) {
+    if (session && user && sameClaims(user.user.claims, session.claims) && user.user.email === session.email && Date.now() / 1000 - session.iat <= sessionTtlSeconds / 2) {
       return signInOf(user, session);
     }
 
@@ -662,7 +665,8 @@ export function createApp(config: MadauthConfig): Hono {
       password: rules ? { ...rules, secondFactor: policyOf('password', current) } : null,
       // The app can be set up when it is on; `signIn` says whether it signs in on its own (allowAsSignInMethod).
       authenticator: on('authenticator') ? { signIn: signIn('authenticator'), signUp: signIn('authenticator') && emailVerification } : null,
-      email: { verification: emailVerification },
+      // `change`: whether a signed-in user can change their address (the webhook sends `email.send_email_change`).
+      email: { verification: emailVerification, change: emailChange },
       emailLink: on('email-link') ? { secondFactor: policyOf('email-link', current) } : null,
       // SMS codes as a second factor: a signed-in user can add a phone, and the dialog offers it in the second step.
       sms: on('sms'),
@@ -679,6 +683,7 @@ export function createApp(config: MadauthConfig): Hono {
   });
 
   if (emailVerification && ctx.webhook) emailRoutes(app, ctx, users, ctx.webhook);
+  if (emailChange && ctx.webhook) emailChangeRoutes(app, ctx, users, ctx.webhook);
   if (isConfigured(fixedMethods, 'email-link') && ctx.webhook) emailLinkRoutes(app, ctx, users, ctx.webhook);
   if (isConfigured(fixedMethods, 'sms') && ctx.webhook) smsRoutes(app, ctx, users, ctx.webhook);
   // Always there: whether the store has the provider is a question of each request.
@@ -1208,11 +1213,20 @@ export function createApp(config: MadauthConfig): Hono {
     if ('answer' in caller) return caller.answer;
     const data = await body(c);
     if (!isValidEmail(data.email)) return invalidEmail(c);
-    const user = await users.findByEmail(normalizeEmail(data.email));
-    if (!user) return noUser(c);
+    if (data.newEmail !== undefined && !isValidEmail(data.newEmail)) return invalidEmail(c);
+    const found = await users.findByEmail(normalizeEmail(data.email));
+    if (!found) return noUser(c);
+    // With `newEmail`, the user gets that address first, unconfirmed: someone who lost the inbox of their old one
+    // signs up again with it. Their former address is not told: whoever reads it now may not be them.
+    const newEmail = typeof data.newEmail === 'string' ? data.newEmail.trim() : null;
+    const newNormalized = newEmail === null ? null : normalizeEmail(newEmail);
+    const moving = newEmail !== null && newNormalized !== null && newNormalized !== found.emailNormalized;
+    if (moving && (!(await claimAddress(users, found, newNormalized)) || !(await users.changeEmail(found, newEmail, newNormalized, false)))) return emailTaken(c);
+    const user: StoredUser = moving ? { ...found, email: newEmail, emailNormalized: newNormalized, emailVerified: false } : found;
     const removed = await users.resetSignIn(user.id);
     // GitHub's and Apple's authorizations go with their accounts, as when the user removes them or deletes the account.
     await Promise.all(removed.map(revokeProviderGrant));
+    if (moving) await ctx.emit('user.email_changed', { user: toMadauthUser(user), previousEmail: found.email, by: caller.email, ...byApiKey(caller) });
     await ctx.emit('user.sign_in_reset', { user: toMadauthUser(user), by: caller.email, ...byApiKey(caller) });
     return c.json({ email: user.emailNormalized, userId: user.id });
   });

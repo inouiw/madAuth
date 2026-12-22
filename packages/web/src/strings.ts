@@ -214,8 +214,11 @@ export const en = {
     neverUsed: 'Not used yet',
     remove: 'Remove',
     removeLabel: (name: string) => `Remove ${name}`,
-    /** On the password's row. */
+    /** On the password's row, and on the address's. */
     change: 'Change',
+    /** The row of the user's e-mail address, above their methods. */
+    address: 'Email address',
+    changeAddressLabel: 'Change your email address',
     /** On the authenticator app's row: opens its view. */
     manage: 'Manage',
     manageLabel: (name: string) => `Manage ${name}`,
@@ -283,6 +286,22 @@ export const en = {
     submit: 'Change password',
     /** `invalid_credentials`. */
     wrongCurrent: 'The current password is wrong.',
+  },
+  /** A new address for the signed-in user, opened from the address's row in the methods view. */
+  changeEmail: {
+    heading: 'Change email address',
+    lead: 'We’ll send a link and a code to the new address. Your address changes once you use one of them, and we’ll let your current address know.',
+    newEmail: 'New email address',
+    send: 'Send confirmation',
+    codeLead: { before: 'We sent an email to ', after: '. Enter the 6-digit code from it, or open its link.' },
+    confirm: 'Change address',
+    /** `too_soon`: one e-mail a minute. */
+    tooSoon: 'We sent you an email less than a minute ago. Please wait a minute, then try again.',
+    /** `reauth_required`: asking takes a sign-in within the last two minutes. */
+    reauth: 'For your security, sign in again to change your email address.',
+    changed: (email: string) => `Your email address is now ${email}.`,
+    /** After the link in the e-mail made the change at a browser where the user isn't signed in. */
+    changedSignIn: (email: string) => `Your email address is now ${email}. Sign in with it.`,
   },
   apiKeysView: {
     heading: 'API keys',
@@ -481,6 +500,8 @@ export const en = {
     device_code_invalid: 'This code is unknown, has expired or was used already. Check it on the device.',
     api_key_not_found: 'This API key is gone already.',
     session_not_found: 'This session has ended already.',
+    email_taken: 'Another account has this email address.',
+    same_email: 'This is your email address already.',
     consent_not_found: 'This request is unknown, has expired or was answered already. Start again in the app that asked.',
     connection_not_found: 'This connection has ended already.',
     invalid_scopes: 'Something this key should do does not exist any more. Please try again.',
@@ -670,6 +691,8 @@ export const de: Strings = {
     remove: 'Entfernen',
     removeLabel: (name) => `${name} entfernen`,
     change: 'Ändern',
+    address: 'E-Mail-Adresse',
+    changeAddressLabel: 'Ihre E-Mail-Adresse ändern',
     manage: 'Verwalten',
     manageLabel: (name) => `${name} verwalten`,
     add: 'Anmeldemethode hinzufügen',
@@ -727,6 +750,18 @@ export const de: Strings = {
     current: 'Aktuelles Passwort',
     submit: 'Passwort ändern',
     wrongCurrent: 'Das aktuelle Passwort ist falsch.',
+  },
+  changeEmail: {
+    heading: 'E-Mail-Adresse ändern',
+    lead: 'Wir senden einen Link und einen Bestätigungscode an die neue Adresse. Ihre Adresse ändert sich, sobald Sie einen davon verwenden, und Ihre bisherige Adresse erhält einen Hinweis.',
+    newEmail: 'Neue E-Mail-Adresse',
+    send: 'Bestätigung senden',
+    codeLead: { before: 'Wir haben eine E-Mail an ', after: ' gesendet. Geben Sie den 6-stelligen Bestätigungscode daraus ein oder öffnen Sie den Link darin.' },
+    confirm: 'Adresse ändern',
+    tooSoon: 'Wir haben Ihnen vor weniger als einer Minute eine E-Mail gesendet. Bitte warten Sie eine Minute und versuchen Sie es dann erneut.',
+    reauth: 'Melden Sie sich zu Ihrer Sicherheit erneut an, um Ihre E-Mail-Adresse zu ändern.',
+    changed: (email) => `Ihre E-Mail-Adresse ist jetzt ${email}.`,
+    changedSignIn: (email) => `Ihre E-Mail-Adresse ist jetzt ${email}. Melden Sie sich damit an.`,
   },
   apiKeysView: {
     heading: 'API-Schlüssel',
@@ -910,6 +945,8 @@ export const de: Strings = {
     device_code_invalid: 'Dieser Code ist unbekannt, abgelaufen oder wurde schon verwendet. Prüfen Sie ihn auf dem Gerät.',
     api_key_not_found: 'Dieser API-Schlüssel ist bereits entfernt.',
     session_not_found: 'Diese Sitzung ist bereits beendet.',
+    email_taken: 'Ein anderes Konto hat diese E-Mail-Adresse.',
+    same_email: 'Das ist bereits Ihre E-Mail-Adresse.',
     consent_not_found: 'Diese Anfrage ist unbekannt, abgelaufen oder wurde schon beantwortet. Starten Sie sie in der App, die gefragt hat, neu.',
     connection_not_found: 'Diese Verbindung ist bereits getrennt.',
     invalid_scopes: 'Etwas, was dieser Schlüssel dürfen soll, gibt es nicht mehr. Bitte versuchen Sie es erneut.',
@@ -948,6 +985,9 @@ interface CodeOnlyTexts {
   addMethod: string;
   /** `codes_locked`: without a link to unlock them, the codes work again after a while (the server's lock grows from an hour to a day). */
   codesLocked: string;
+  /** Changing the address: the e-mail to the new one carries only the code. */
+  changeEmailLead: string;
+  changeEmailCodeLead: Strings['changeEmail']['codeLead'];
 }
 
 export const codeOnlyEn: CodeOnlyTexts = {
@@ -966,6 +1006,8 @@ export const codeOnlyEn: CodeOnlyTexts = {
   methodLabel: 'Email code',
   addMethod: 'Sign in with email codes',
   codesLocked: 'Too many wrong codes. For your security, codes are paused for a while. Please ask for a new email later.',
+  changeEmailLead: 'We’ll send a code to the new address. Your address changes once you enter it, and we’ll let your current address know.',
+  changeEmailCodeLead: { before: 'We sent an email to ', after: '. Enter the 6-digit code from it.' },
 };
 
 export const codeOnlyDe: CodeOnlyTexts = {
@@ -988,6 +1030,8 @@ export const codeOnlyDe: CodeOnlyTexts = {
   addMethod: 'Mit E-Mail-Codes anmelden',
   codesLocked:
     'Zu viele falsche Bestätigungscodes. Zu Ihrer Sicherheit sind Codes für eine Weile gesperrt. Bitte fordern Sie später eine neue E-Mail an.',
+  changeEmailLead: 'Wir senden einen Bestätigungscode an die neue Adresse. Ihre Adresse ändert sich, sobald Sie ihn eingeben, und Ihre bisherige Adresse erhält einen Hinweis.',
+  changeEmailCodeLead: { before: 'Wir haben eine E-Mail an ', after: ' gesendet. Geben Sie den 6-stelligen Bestätigungscode daraus ein.' },
 };
 
 function withCodeOnly(s: Strings, c: CodeOnlyTexts): Strings {
@@ -1002,6 +1046,7 @@ function withCodeOnly(s: Strings, c: CodeOnlyTexts): Strings {
     methodNames: { ...s.methodNames, 'email-link': c.methodName },
     methodsView: { ...s.methodsView, labels: { ...s.methodsView.labels, 'email-link': c.methodLabel }, addEmailLink: c.addMethod },
     errors: { ...s.errors, codes_locked: c.codesLocked },
+    changeEmail: { ...s.changeEmail, lead: c.changeEmailLead, codeLead: c.changeEmailCodeLead },
   };
 }
 

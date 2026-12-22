@@ -6,11 +6,11 @@ A self-hostable alternative to Cognito / Auth0: run the madAuth server in your o
 
 ## Why madAuth
 
-- **Small in the browser.** The sign-in dialog with every sign-in method adds about 62 kB (gzipped) to your app, Lit included. With your own login screen, `@madauth/web/client` is about 23 kB. The password-strength check loads only on a screen that asks for a new password.
+- **Small in the browser.** The sign-in dialog with every sign-in method adds about 64 kB (gzipped) to your app, Lit included. With your own login screen, `@madauth/web/client` is about 23 kB. The password-strength check loads only on a screen that asks for a new password.
 - **Any framework.** The dialog is a standard web component: plain HTML, React, Angular, Vue, Svelte and Capacitor apps.
 - **Your infrastructure.** Node, Docker, AWS Lambda or Azure Functions; SQLite, Postgres, DynamoDB or a store of your own. The AWS Lambda bundle is one file of under 2 MB, without `node_modules`. See [the table below](#runs-on-your-infrastructure).
 - **Keys outside the process.** On AWS, madAuth's signing, hashing and encryption keys can stay in AWS KMS and never leave it: someone who breaks into the server can't take them away. The AWS template creates and rotates them. See [Key service](docs/server.md#key-service).
-- **Secure by default.** Failed sign-ins are slowed down per account, answers don't reveal which addresses have an account, and sensitive changes (a new sign-in method, removing the second factor, deleting the account) need a sign-in within the last two minutes. Webhooks are signed with an Ed25519 key that receivers check with its public key alone (or, on AWS, with IAM), so no secret is shared. The container runs as an unprivileged user, and the `docker-compose.yml` adds a read-only file system and no Linux capabilities. See [Password security](docs/password-security.md) and [Hardening](docs/server.md#hardening).
+- **Secure by default.** Failed sign-ins are slowed down per account, answers don't reveal which addresses have an account, and sensitive changes (a new sign-in method, a new address, removing the second factor, deleting the account) need a sign-in within the last two minutes. Webhooks are signed with an Ed25519 key that receivers check with its public key alone (or, on AWS, with IAM), so no secret is shared. The container runs as an unprivileged user, and the `docker-compose.yml` adds a read-only file system and no Linux capabilities. See [Password security](docs/password-security.md) and [Hardening](docs/server.md#hardening).
 - **MIT licensed.**
 
 ## Sign-in methods
@@ -30,7 +30,7 @@ A self-hostable alternative to Cognito / Auth0: run the madAuth server in your o
 | SMS code (as a second factor) | available |
 | Enterprise SSO with SAML 2.0 | open ([#51](https://github.com/inouiw/madAuth/issues/51)) |
 
-A user can have several of these: they sign up with one and add more while signed in. The admin decides which methods sign in on their own and which ask for a second factor, and manages the providers in a dialog of their own (`Madauth.showAdminDialog()`).
+A user can have several of these: they sign up with one and add more while signed in. They can [change their e-mail address](docs/sign-in-methods.md#changing-the-address), confirmed by a link or code sent to the new one, and keep their id. The admin decides which methods sign in on their own and which ask for a second factor, and manages the providers in a dialog of their own (`Madauth.showAdminDialog()`).
 
 Users can also make **API keys** for programs that call your API, or madAuth's admin API, in their name, each limited to scopes; your backend checks them with `createApiKeyVerifier`. See [API keys](docs/api-keys.md).
 

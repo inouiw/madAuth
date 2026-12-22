@@ -92,6 +92,8 @@ const errorCodes = [
   'too_many_api_keys',
   'api_key_not_found',
   'session_not_found',
+  'email_taken',
+  'same_email',
   'consent_not_found',
   'connection_not_found',
   'unknown',

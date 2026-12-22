@@ -14,10 +14,14 @@ export const REDIRECT_LINKED_PARAM = 'madauth_linked';
  */
 export const REDIRECT_EMAIL_PARAM = 'madauth_email';
 
-/** Hash parameters of the links in madAuth's e-mails (`#madauth_verify=<token>`, `#madauth_reset=<token>`, `#madauth_signin=<token>`). */
+/**
+ * Hash parameters of the links in madAuth's e-mails (`#madauth_verify=<token>`, `#madauth_reset=<token>`,
+ * `#madauth_signin=<token>`, `#madauth_change=<token>` for a new address).
+ */
 export const VERIFY_LINK_PARAM = 'madauth_verify';
 export const RESET_LINK_PARAM = 'madauth_reset';
 export const SIGNIN_LINK_PARAM = 'madauth_signin';
+export const CHANGE_LINK_PARAM = 'madauth_change';
 
 /**
  * Cookie in which the server tells when the session expires (seconds since 1970). It stays for as long as

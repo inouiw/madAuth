@@ -14,6 +14,7 @@ export const grace: MadauthUser = { id: 'usr_grace', email: 'grace@example.com',
 export const VERIFY_TOKEN = 'verify-token';
 export const RESET_TOKEN = 'reset-token';
 export const SIGNIN_TOKEN = 'signin-token';
+export const CHANGE_TOKEN = 'change-token';
 /** The phone the tests add, and how the fake server shows it. */
 export const PHONE = '+41 79 123 45 67';
 export const MASKED_PHONE = '+41 ••••••• 67';
@@ -69,7 +70,11 @@ export interface FakeServer {
   /** Sign-in is locked after too many failed attempts: it answers 429. */
   locked: boolean;
   /** E-mails "sent": what for, to whom and the link's page. */
-  mails: { purpose: 'verify' | 'reset' | 'signin' | 'registered'; to: string; redirectTo: unknown }[];
+  mails: { purpose: 'verify' | 'reset' | 'signin' | 'registered' | 'change' | 'changed'; to: string; redirectTo: unknown }[];
+  /** Whether users can change their address (the server's webhook sends `email.send_email_change`). */
+  emailChange: boolean;
+  /** A new address asked for, waiting for its link (CHANGE_TOKEN) or code (CODE): whose and which. */
+  pendingChange: { from: string; to: string } | undefined;
   user: MadauthUser | null;
   /** Error code that /auth/providers/google/verify and /link answer with, if set. */
   verifyError: string | undefined;
@@ -188,6 +193,8 @@ export function fakeServer(): FakeServer {
     providerNames: { google: 'Google', github: 'GitHub' },
     accounts: new Map([['grace@example.com', { password: 'correct horse battery', verified: true, name: 'Grace Hopper' }]]),
     mails: [],
+    emailChange: false,
+    pendingChange: undefined,
     emailsDown: false,
     rejectSignUp: undefined,
     passwordRules: { minLength: 8, minScore: 2 },
@@ -333,7 +340,7 @@ export function fakeServer(): FakeServer {
           github: server.github && server.methods.github ? { secondFactor: server.policy.github } : null,
           password: server.password && server.methods.password ? { ...server.passwordRules, secondFactor: server.policy.password } : null,
           authenticator: authenticatorOn() ? { signIn: server.methods.authenticator, signUp: server.methods.authenticator && server.password } : null,
-          email: { verification: server.password },
+          email: { verification: server.password, change: server.emailChange },
           emailLink: server.emailLink && server.methods['email-link'] ? { secondFactor: server.policy['email-link'] } : null,
           sms: server.methods.sms,
           passkey: server.passkey ? { signUp: false, ...server.passkey } : null,
@@ -530,6 +537,44 @@ export function fakeServer(): FakeServer {
         if (account.password !== body.current) return json({ error: 'invalid_credentials', message: 'wrong' }, 401);
         account.password = body.password as string;
         return json({});
+      }
+      // --- Changing the address ---
+      case 'POST /auth/email/change': {
+        if (!server.emailChange) break;
+        const user = server.user?.email;
+        if (!user) return json({ error: 'no_session', message: 'sign in' }, 401);
+        if (server.staleSignIn) return json({ error: 'reauth_required', message: 'sign in again' }, 401);
+        if (!email?.includes('@')) return json({ error: 'invalid_email', message: 'invalid' }, 400);
+        if (email === user) return json({ error: 'same_email', message: 'same' }, 400);
+        if (server.emailsDown) return json({ error: 'temporarily_unavailable', message: 'down' }, 503);
+        // Another account's address: its owner is told, the answer is the same.
+        if (server.accounts.has(email)) {
+          server.mails.push({ purpose: 'registered', to: email, redirectTo: body.redirectTo });
+          return json({}, 202);
+        }
+        server.pendingChange = { from: user, to: email };
+        server.mails.push({ purpose: 'change', to: email, redirectTo: body.redirectTo });
+        return json({}, 202);
+      }
+      case 'POST /auth/email/change/confirm': {
+        if (!server.emailChange) break;
+        const pending = server.pendingChange;
+        if (body.token !== undefined) {
+          if (body.token !== CHANGE_TOKEN || !pending) return json({ error: 'link_invalid', message: 'invalid' }, 400);
+        } else {
+          if (!server.user) return json({ error: 'no_session', message: 'sign in' }, 401);
+          if (body.code !== CODE || !pending || pending.from !== server.user.email) return json({ error: 'code_invalid', message: 'wrong' }, 400);
+        }
+        if (server.accounts.has(pending.to)) return json({ error: 'email_taken', message: 'taken' }, 409);
+        const account = server.accounts.get(pending.from);
+        if (account) {
+          server.accounts.delete(pending.from);
+          server.accounts.set(pending.to, account);
+        }
+        if (server.user?.email === pending.from) server.user = { ...server.user, email: pending.to };
+        server.pendingChange = undefined;
+        server.mails.push({ purpose: 'changed', to: pending.from, redirectTo: body.redirectTo });
+        return json({ email: pending.to });
       }
       // --- The e-mail link ---
       case 'POST /auth/email-link/send': {
@@ -1150,8 +1195,12 @@ export function fakeServer(): FakeServer {
         if (!email?.includes('@')) return json({ error: 'invalid_email', message: 'invalid' }, 400);
         const account = server.accounts.get(email);
         if (!account) return json({ error: 'user_not_found', message: 'no user' }, 404);
-        // Every way in goes, and the address is unconfirmed until the next sign-up proves it.
-        server.accounts.set(email, { password: '', verified: false, ...(account.name ? { name: account.name } : {}) });
+        const newEmail = typeof body.newEmail === 'string' ? body.newEmail.trim().toLowerCase() : undefined;
+        if (newEmail !== undefined && !newEmail.includes('@')) return json({ error: 'invalid_email', message: 'invalid' }, 400);
+        if (newEmail !== undefined && newEmail !== email && server.accounts.has(newEmail)) return json({ error: 'email_taken', message: 'taken' }, 409);
+        // Every way in goes, and the address (a new one, if given) is unconfirmed until the next sign-up proves it.
+        if (newEmail !== undefined) server.accounts.delete(email);
+        server.accounts.set(newEmail ?? email, { password: '', verified: false, ...(account.name ? { name: account.name } : {}) });
         server.authenticators.delete(email);
         server.recoveryCodes.delete(email);
         server.phones.delete(email);

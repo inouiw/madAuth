@@ -1,6 +1,6 @@
 // The e-mails of the sign-in methods that use an address: confirmation links and codes, password resets,
-// sign-in links, and the notes to an address's owner. Shared by the e-mail, password, authenticator and
-// e-mail link routes.
+// sign-in links, address changes, and the notes to an address's owner. Shared by the e-mail, password,
+// authenticator, e-mail link and address change routes.
 import type { Context } from 'hono';
 import type { AppContext } from '../app.js';
 import { isValidEmail, normalizeEmail } from '../password.js';
@@ -16,11 +16,14 @@ export const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESET_TTL_MS = 30 * 60 * 1000;
 /** A sign-in link lets whoever has it in: it is short-lived, like a reset link. */
 export const SIGNIN_TTL_MS = 15 * 60 * 1000;
+/** The link that confirms a new address only works for the user who asked for it: it lives as long as a confirmation's. */
+export const CHANGE_TTL_MS = VERIFY_TTL_MS;
 
 /** Hash parameters that carry e-mail link tokens to the app (`<redirectTo>#madauth_verify=<token>`). */
 export const VERIFY_LINK_PARAM = 'madauth_verify';
 export const RESET_LINK_PARAM = 'madauth_reset';
 export const SIGNIN_LINK_PARAM = 'madauth_signin';
+export const CHANGE_LINK_PARAM = 'madauth_change';
 
 /** The purposes that send a link (and a code) by e-mail; SMS codes are sent by routes/sms.ts. */
 export type LinkPurpose = Exclude<VerificationPurpose, 'sms' | 'passkey'>;
@@ -30,6 +33,7 @@ const LINKS: Record<LinkPurpose, { ttl: number; param: string; type: WebhookType
   verify: { ttl: VERIFY_TTL_MS, param: VERIFY_LINK_PARAM, type: 'email.send_verification' },
   reset: { ttl: RESET_TTL_MS, param: RESET_LINK_PARAM, type: 'email.send_password_reset' },
   signin: { ttl: SIGNIN_TTL_MS, param: SIGNIN_LINK_PARAM, type: 'email.send_signin_link' },
+  change: { ttl: CHANGE_TTL_MS, param: CHANGE_LINK_PARAM, type: 'email.send_email_change' },
 };
 
 /** What a link or code resolved to: the user, or why not. */
@@ -41,8 +45,17 @@ export interface Emails {
    * and the answer is the same). Resolves to false if the webhook did not take it over.
    */
   sendEmail(user: StoredUser, type: WebhookType, data: Record<string, unknown>): Promise<boolean>;
-  /** Issues a verification, reset or sign-in and sends its link and code. */
-  sendLinkEmail(user: StoredUser, purpose: LinkPurpose, target: URL, locale?: string): Promise<boolean>;
+  /**
+   * Issues a verification, reset or sign-in and sends its link and code. For an address change (`newEmail`), they go
+   * to the new address, which the verification keeps until they are used.
+   */
+  sendLinkEmail(user: StoredUser, purpose: LinkPurpose, target: URL, locale?: string, newEmail?: string): Promise<boolean>;
+  /**
+   * Tells the user's former address that it no longer belongs to the account (`email.send_email_changed`), if the
+   * receiver takes that type. Not limited to one e-mail a minute: it follows the confirmation of the new address,
+   * which went out just before, and each one takes a new inbox's proof. Resolves to false if the webhook did not take it over.
+   */
+  sendChangedNotice(user: StoredUser, previousEmail: string, target: URL, locale?: string): Promise<boolean>;
   /**
    * Tells the owner of an address about the account it has and how it signs in: after a sign-up with it
    * (`email.send_already_registered`) or a "forgot password" for a user without a password (`email.send_password_reset_no_password`).
@@ -57,35 +70,43 @@ export interface Emails {
 }
 
 export function createEmails(ctx: AppContext, users: Users, webhook: WebhookClient): Emails {
-  const sendEmail: Emails['sendEmail'] = async (user, type, data) => {
+  /** Hands an e-mail to the webhook, to the user's address unless `to` says otherwise. */
+  const deliver = async (user: StoredUser, type: WebhookType, data: Record<string, unknown>, to = user.email): Promise<boolean> => {
+    const result = await webhook.call(type, { to, user: { id: user.id, name: cutName(user.name) }, ...data }, WEBHOOK_TIMEOUT_MS);
+    if (!result.ok) console.error(`[madauth] Webhook "${type}" for ${to} failed: ${result.reason}`);
+    return result.ok;
+  };
+
+  const sendLimited = async (user: StoredUser, type: WebhookType, data: Record<string, unknown>, to?: string): Promise<boolean> => {
     if (Date.now() - user.lastMailAt < MAIL_INTERVAL_MS) return true;
-    const result = await webhook.call(type, { to: user.email, user: { id: user.id, name: cutName(user.name) }, ...data }, WEBHOOK_TIMEOUT_MS);
-    if (!result.ok) {
-      console.error(`[madauth] Webhook "${type}" for ${user.email} failed: ${result.reason}`);
-      return false;
-    }
+    if (!(await deliver(user, type, data, to))) return false;
     // Only now: after a failure the user can try again right away.
     await users.updateUser(user.id, { lastMailAt: Date.now() });
     return true;
   };
 
   return {
-    sendEmail,
+    sendEmail: (user, type, data) => sendLimited(user, type, data),
 
-    async sendLinkEmail(user, purpose, target, locale) {
+    async sendLinkEmail(user, purpose, target, locale, newEmail) {
       if (Date.now() - user.lastMailAt < MAIL_INTERVAL_MS) return true;
       const { ttl, param, type } = LINKS[purpose];
-      const { token, code } = await users.issueVerification(user.id, purpose, ttl);
+      const { token, code } = await users.issueVerification(user.id, purpose, ttl, newEmail ?? null);
       const link = new URL(target);
       link.hash = `${param}=${token}`;
-      return sendEmail(user, type, { link: link.href, code, expiresAt: Date.now() + ttl, site: target.host, locale });
+      return sendLimited(user, type, { link: link.href, code, expiresAt: Date.now() + ttl, site: target.host, locale }, newEmail);
+    },
+
+    async sendChangedNotice(user, previousEmail, target, locale) {
+      if (!webhook.wants('email.send_email_changed')) return true;
+      return deliver(user, 'email.send_email_changed', { link: target.href, site: target.host, locale }, previousEmail);
     },
 
     async sendAccountEmail(user, type, target, locale) {
       if (!webhook.wants(type)) return true;
       const now = await ctx.methods();
       const methods = await users.signInMethods(user.id, signInPredicate(now.configured, now.settings));
-      return sendEmail(user, type, { link: target.href, site: target.host, locale, methods });
+      return sendLimited(user, type, { link: target.href, site: target.host, locale, methods });
     },
 
     async consume(data, purpose) {

@@ -22,6 +22,7 @@ A sensitive change made with a session is refused with `401 reauth_required` mor
 What it covers:
 - adding a sign-in method (a password, the e-mail link, a passkey, Google, GitHub, Microsoft, Apple, Facebook, X, an OpenID Connect provider) and removing one;
 - setting up the authenticator app or a phone, replacing or removing them, and new recovery codes (these take a code from the app or the phone as well);
+- asking to change the address (see [Changing the address](#changing-the-address));
 - making an API key, and deleting the account;
 - the admin API's changes: claims, settings, providers, a user's sign-in reset.
 
@@ -46,15 +47,29 @@ Removing GitHub takes its authorization back at GitHub, with the token kept from
 
 The account a user signed up with is no different: it can go once another method signs them in. Two removals at once can't both take the last ways in: a removal that finds the user without a way in afterwards puts its account back and answers `only_method`.
 
+## Changing the address
+
+A user has one address. A signed-in user changes it to another (`POST /auth/email/change`, `Madauth.email.change`; madAuth's dialog has "Change" on the address's row in "Sign-in methods"). The server offers it when its webhook takes `email.send_email_change` (listed in `WEBHOOK_EVENTS`); `/auth/config` says so (`email.change`).
+
+1. **Asking** takes a sign-in within the last two minutes, like adding a method: someone with a session they took over must not move the account to their own inbox. It sends a link and a 6-digit code to the new address (`email.send_email_change`); nothing changes yet. An address another account has gets the same answer, and its owner gets `email.send_already_registered`, so nobody learns here which addresses have an account. An address whose sign-up nobody finished counts as free. One e-mail a minute per user, as for the other e-mails (`429 too_soon`).
+2. **Confirming** proves the new inbox: the link works in any browser (`#madauth_change=`, handled by `Madauth.initialize`, whose result then has `emailChanged`), the code only where the user is signed in (`Madauth.email.confirmChange`). Both are valid for 24 hours, and the codes lock after wrong tries like the other e-mails' codes. The address changes and counts as confirmed. A sign-up nobody finished for the new address is dropped; one somebody proved meanwhile keeps it (`409 email_taken`).
+3. **After the change** the former address gets `email.send_email_changed`, a notice without the new address (its domain may have a new owner who should not learn it), and the webhook gets `user.email_changed` with `previousEmail`. The links still pending for the user (a password reset, an e-mail sign-in) stop working. The sessions go on: each shows the new address at its next check, and the renewal tokens carry it from then on.
+
+The user keeps their id (`sub`), methods, second factors, claims and roles. A password, a passkey and the e-mail link sign in with the new address. Google, GitHub and the other providers sign in by their own account id, so they go on as before; their noted address stays theirs. Apps that keep their own records per user should key them by the id, not the address.
+
+Code: [`routes/email-change.ts`](../packages/server/src/routes/email-change.ts), `changeEmail` in [`users.ts`](../packages/server/src/users.ts).
+
 ## Losing every way in
 
 A user who lost every way in, or a second factor they can't sign in without, can't change their methods: that takes a sign-in. An admin [resets their sign-in](server.md#resetting-a-users-sign-in) instead: all their methods and second factors go, their sessions end, and the address counts as unconfirmed. The user then signs up again like anyone whose sign-up nobody finished, with any method that is on, and keeps their id, claims and roles. Whoever proves the address next gets the account, so the admin checks who is asking first.
+
+A user who lost the inbox as well (their domain expired, say) can't change the address themselves: that takes a sign-in. The admin gives the reset a new address (`newEmail`): the user gets it, unconfirmed, and signs up again with it. The former address is not told, as its inbox may now be a stranger's.
 
 Code: `resetSignIn` in [`users.ts`](../packages/server/src/users.ts), `/auth/admin/sign-in/reset` in [`app.ts`](../packages/server/src/app.ts).
 
 ## What the webhook is told
 
-`user.method_added` and `user.method_removed`, with the `method` (and for a passkey its `id` and `name`, for a provider the provider's `email`). Setting up or removing the app or a phone stays `user.second_factor_enabled` and `user.second_factor_disabled`. A reset is one `user.sign_in_reset`, with the admin as `by`, not a removal per method.
+`user.method_added` and `user.method_removed`, with the `method` (and for a passkey its `id` and `name`, for a provider the provider's `email`). Setting up or removing the app or a phone stays `user.second_factor_enabled` and `user.second_factor_disabled`. A reset is one `user.sign_in_reset`, with the admin as `by`, not a removal per method; with a new address it comes after `user.email_changed` (with `by`). A user's own address change is `user.email_changed` with `via` (`link` or `code`).
 
 ## Not covered yet
 

@@ -1,5 +1,15 @@
 # Upgrading
 
+## To 0.7.14
+
+- **New: users change their address.** A signed-in user asks for a new address (within two minutes of signing in); a link and a 6-digit code go to it, and either one changes it. The former address gets a notice, the webhook `user.email_changed`. madAuth's dialog shows the address in "Sign-in methods" with "Change"; a custom screen uses `Madauth.email.change` and `confirmChange`, and the link's page gets `emailChanged` in the result of `Madauth.initialize`. It is off until you add `email.send_email_change` and `email.send_email_changed` to `WEBHOOK_EVENTS` and your receiver sends them (the dev receiver and the SES mailer in madAuth-webhooks do). See [Changing the address](sign-in-methods.md#changing-the-address).
+- **The id is what stays.** Since the address can change now, key your app's own records by the user's id (`sub`, `MadauthUser.id`, `user.id` in the webhooks), not by the address.
+- **New: an admin's reset can give a new address,** for a user who lost the inbox too: `Madauth.admin.resetSignIn(email, { newEmail })` (`newEmail` in `POST /auth/admin/sign-in/reset`). See [Resetting a user's sign-in](server.md#resetting-a-users-sign-in).
+- **A session shows the address the user has now,** read at each check, instead of the one it started with.
+- **New error codes** in `@madauth/web`: `email_taken` and `same_email`. `ServerConfig.email` has `change`. New texts `changeEmail`, and `methodsView.address` and `changeAddressLabel`.
+- **Schema version 19:** `verification.email`. SQLite and Postgres upgrade themselves, DynamoDB needs nothing; for your own SQL tables run `npx @madauth/server schema --dialect <yours> --from 18` and apply it before you deploy. Once Postgres was upgraded, an older madAuth refuses the database, so a rollback needs the schema rolled back too.
+- **A custom store adapter's `update` must allow a unique field to change**, answering 0 when another record has the new value (e.g. `UPDATE IGNORE` in MySQL). Run the adapter tests (`storeAdapterContract`) to check. See [Custom store adapter](server.md#custom-store-adapter).
+
 ## To 0.7.12
 
 - **A refresh token may come twice within a minute.** When the answer got lost or an application refreshed in two processes at once, the second use ended the connection, and the user had to sign in again ("Sign-in expired" in a chat app). Now the token used last gets the same new token again for a minute, until the new one is used; any other second use still ends the chain. See [Tokens](server.md#openid-connect-provider). Nothing to change, and no new schema version. The key service's hash keys (`mac`, `macs`) now also make the new refresh tokens.

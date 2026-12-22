@@ -65,7 +65,7 @@ function testAccount(overrides: Row = {}): Row {
 }
 
 function testVerification(userId: string, purpose = 'reset'): Row {
-  return { id: unique('ver'), userId, purpose, codeHash: 'h', attempts: 0, expiresAt: 1_700_000_000_000 };
+  return { id: unique('ver'), userId, purpose, codeHash: 'h', attempts: 0, expiresAt: 1_700_000_000_000, email: null };
 }
 
 /**
@@ -151,6 +151,32 @@ export function storeAdapterContract(t: ContractRunner, createAdapter: () => Sto
 
       expect(await store.findOne('user', { id: user.id })).toEqual({ ...user, emailVerified: true, sessionVersion: 1 });
       expect(await store.findOne('user', { id: other.id })).toEqual(other);
+    });
+
+    it('changes a unique field unless another record has the new value (since schema version 19)', async () => {
+      const store = await createAdapter();
+      const user = testUser();
+      const other = testUser();
+      await store.create('user', user);
+      await store.create('user', other);
+      const free = unique('usr_contract_new');
+      const moved = { email: `${free}@Example.com`, emailNormalized: `${free}@example.com` };
+
+      expect(await store.update('user', { id: user.id, emailNormalized: user.emailNormalized }, moved)).toBe(1);
+      expect(await store.findOne('user', { emailNormalized: moved.emailNormalized })).toEqual({ ...user, ...moved });
+      expect(await store.findOne('user', { emailNormalized: user.emailNormalized })).toBe(null);
+      // The old value is free again.
+      const next = testUser({ emailNormalized: user.emailNormalized });
+      expect(await store.create('user', next)).toBe(true);
+
+      // Taken: nothing changes, and it isn't counted.
+      expect(await store.update('user', { id: other.id }, { email: 'taken', emailNormalized: moved.emailNormalized, name: 'Changed' })).toBe(0);
+      expect(await store.findOne('user', { id: other.id })).toEqual(other);
+      expect((await store.findOne('user', { emailNormalized: moved.emailNormalized }))?.id).toBe(user.id);
+
+      // Its own value again counts as a change.
+      expect(await store.update('user', { id: user.id }, { emailNormalized: moved.emailNormalized, name: 'Same' })).toBe(1);
+      expect((await store.findOne('user', { emailNormalized: moved.emailNormalized }))?.name).toBe('Same');
     });
 
     it('deletes the matching records and counts them', async () => {

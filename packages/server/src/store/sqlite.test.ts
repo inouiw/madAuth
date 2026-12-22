@@ -132,7 +132,8 @@ describe('createTablesSql', () => {
   });
 
   it('upgradeTablesSql lists what newer schema versions added, per dialect', () => {
-    const V18 = 'ALTER TABLE madauth_oidc_code ADD COLUMN resource TEXT;\nALTER TABLE madauth_oidc_refresh_token ADD COLUMN resource TEXT;\nCREATE TABLE madauth_oidc_consent (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  client_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  session_version DOUBLE PRECISION NOT NULL,\n  created_at DOUBLE PRECISION NOT NULL,\n  updated_at DOUBLE PRECISION NOT NULL,\n  last_used_at DOUBLE PRECISION NOT NULL\n);\nCREATE INDEX madauth_oidc_consent_user_id ON madauth_oidc_consent (user_id);\nCREATE TABLE madauth_oidc_authorization (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  client_id TEXT NOT NULL,\n  client_name TEXT NOT NULL,\n  logo_uri TEXT,\n  params TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  expires_at DOUBLE PRECISION NOT NULL\n);\nCREATE INDEX madauth_oidc_authorization_user_id ON madauth_oidc_authorization (user_id);';
+    const V19 = 'ALTER TABLE madauth_verification ADD COLUMN email TEXT;';
+    const V18 = 'ALTER TABLE madauth_oidc_code ADD COLUMN resource TEXT;\nALTER TABLE madauth_oidc_refresh_token ADD COLUMN resource TEXT;\nCREATE TABLE madauth_oidc_consent (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  client_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  session_version DOUBLE PRECISION NOT NULL,\n  created_at DOUBLE PRECISION NOT NULL,\n  updated_at DOUBLE PRECISION NOT NULL,\n  last_used_at DOUBLE PRECISION NOT NULL\n);\nCREATE INDEX madauth_oidc_consent_user_id ON madauth_oidc_consent (user_id);\nCREATE TABLE madauth_oidc_authorization (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  client_id TEXT NOT NULL,\n  client_name TEXT NOT NULL,\n  logo_uri TEXT,\n  params TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  expires_at DOUBLE PRECISION NOT NULL\n);\nCREATE INDEX madauth_oidc_authorization_user_id ON madauth_oidc_authorization (user_id);\n' + V19;
     const V17 = 'ALTER TABLE madauth_user ADD COLUMN codes_locked_until DOUBLE PRECISION;\nALTER TABLE madauth_user ADD COLUMN code_locks DOUBLE PRECISION;\n' + V18;
     const V16 = 'CREATE TABLE madauth_session (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  session_version DOUBLE PRECISION NOT NULL,\n  auth_time DOUBLE PRECISION,\n  amr TEXT NOT NULL,\n  ip TEXT,\n  browser TEXT,\n  os TEXT,\n  created_at DOUBLE PRECISION NOT NULL,\n  renewed_at DOUBLE PRECISION NOT NULL,\n  expires_at DOUBLE PRECISION NOT NULL\n);\nCREATE INDEX madauth_session_user_id ON madauth_session (user_id);\n' + V17;
     const V15 = 'ALTER TABLE madauth_oidc_client ADD COLUMN id_token_alg TEXT;\n' + V16;
@@ -206,6 +207,8 @@ describe('createTablesSql', () => {
     expect(upgradeTablesSql('postgres', 16)).toBe(V17);
     // Version 18 added the third-party clients' resources, consents and pending authorizations.
     expect(upgradeTablesSql('postgres', 17)).toBe(V18);
+    // Version 19 added the new address of an address change.
+    expect(upgradeTablesSql('postgres', 18)).toBe(V19);
     expect(upgradeTablesSql('sqlite', madauthSchema.version)).toBe('');
   });
 
