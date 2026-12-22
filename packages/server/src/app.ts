@@ -1223,10 +1223,11 @@ export function createApp(config: MadauthConfig): Hono {
     const moving = newEmail !== null && newNormalized !== null && newNormalized !== found.emailNormalized;
     if (moving && (!(await claimAddress(users, found, newNormalized)) || !(await users.changeEmail(found, newEmail, newNormalized, false)))) return emailTaken(c);
     const user: StoredUser = moving ? { ...found, email: newEmail, emailNormalized: newNormalized, emailVerified: false } : found;
+    // Told as soon as it is done, so the webhook knows of it even if the reset then fails.
+    if (moving) await ctx.emit('user.email_changed', { user: toMadauthUser(user), previousEmail: found.email, by: caller.email, ...byApiKey(caller) });
     const removed = await users.resetSignIn(user.id);
     // GitHub's and Apple's authorizations go with their accounts, as when the user removes them or deletes the account.
     await Promise.all(removed.map(revokeProviderGrant));
-    if (moving) await ctx.emit('user.email_changed', { user: toMadauthUser(user), previousEmail: found.email, by: caller.email, ...byApiKey(caller) });
     await ctx.emit('user.sign_in_reset', { user: toMadauthUser(user), by: caller.email, ...byApiKey(caller) });
     return c.json({ email: user.emailNormalized, userId: user.id });
   });

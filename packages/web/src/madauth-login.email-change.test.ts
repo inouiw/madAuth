@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './index.js';
-import { Madauth } from './madauth.js';
+import { Madauth, takePendingEmailChange } from './madauth.js';
 import type { MadauthLogin } from './madauth-login.js';
 import { Password } from './providers/password.js';
 import { CHANGE_TOKEN, CODE, SERVER, fakeServer, grace, resetAll, settle } from './test-helpers.js';
@@ -158,6 +158,17 @@ describe('changing the e-mail address', () => {
     expect(text('h2')).toBe('Sign in');
     expect($<HTMLInputElement>('input[name="email"]')!.value).not.toBe('grace@new.example');
     expect(server.mails).toEqual([]);
+  });
+
+  it('EC8: with ui: \'custom\' the link\'s outcome is only the result: nothing is left for a dialog', async () => {
+    const server = changeServer();
+    server.pendingChange = { from: 'grace@example.com', to: 'grace@new.example' };
+    history.replaceState(null, '', `/page#madauth_change=${CHANGE_TOKEN}`);
+    const result = await Madauth.initialize({ serverUrl: SERVER, providers: [new Password()], ui: 'custom' });
+    await settle();
+
+    expect(result).toMatchObject({ isSuccess: true, emailChanged: 'grace@new.example' });
+    expect(takePendingEmailChange()).toBeUndefined();
   });
 
   it('EC6: an admin resets a user\'s sign-in with a new address', async () => {

@@ -195,19 +195,25 @@ function continueSignIn(pending: PendingStep): void {
 
 /** Whether the dialog is about to open by itself, so a page load with a reason or two opens it once. */
 let dialogQueued = false;
+/** The view it opens on: the user's methods win over the sign-in, for a reason that needs them. */
+let queuedView: 'signin' | 'methods' = 'signin';
 
 /** Opens madAuth's dialog by itself (with `ui: 'dialog'`) once madAuth is ready: on the sign-in, or on the user's methods. */
 function openDialogSoon(view: 'signin' | 'methods' = 'signin'): void {
-  if (state?.ui !== 'dialog' || dialogQueued) return;
+  if (state?.ui !== 'dialog') return;
+  if (view === 'methods') queuedView = 'methods';
+  if (dialogQueued) return;
   dialogQueued = true;
   void whenReady().then(() => {
     dialogQueued = false;
+    const opening = queuedView;
+    queuedView = 'signin';
     // Without the dialog (`@madauth/web/client`) there is nothing to open: say so, since nobody awaits this.
     if (!customElements.get('madauth-login')) {
       console.error('[madauth]', 'invalid_options', "madAuth's dialog would open now, but '@madauth/web/client' leaves it out: pass ui: 'custom' to Madauth.initialize and show your own screen, or import from '@madauth/web'.");
       return;
     }
-    void (view === 'methods' ? Madauth.showManageSignInMethodsDialog() : Madauth.showSignInDialog());
+    void (opening === 'methods' && user ? Madauth.showManageSignInMethodsDialog() : Madauth.showSignInDialog());
   });
 }
 
@@ -448,7 +454,8 @@ async function initialize(target: State, run: number): Promise<{ ready: Result; 
   // Opened from a password reset link: show the dialog's "new password" form once madAuth is ready.
   if (Madauth.password.pendingReset) openDialogSoon();
   // Opened from the link that confirms a new address: the dialog says how it went, on the user's methods if they are signed in here.
-  if (emailChange) {
+  // With `ui: 'custom'` the app shows it from `emailChanged` itself, so nothing is kept for a dialog.
+  if (emailChange && target.ui === 'dialog') {
     pendingEmailChange = emailChange;
     openDialogSoon(user ? 'methods' : 'signin');
   }
@@ -989,6 +996,7 @@ export function resetMadauthForTests(): void {
   pendingStep = undefined;
   pendingEmailChange = undefined;
   dialogQueued = false;
+  queuedView = 'signin';
   configuredLocale = undefined;
   listeners.clear();
   localeListeners.clear();
