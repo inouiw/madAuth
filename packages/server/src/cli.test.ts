@@ -9,7 +9,10 @@ import { DEV_WEBHOOK_RECEIVER_URL } from './webhooks.js';
 import { fakeKms } from './test/kms.js';
 
 const CLIENT_ID = '123-test.apps.googleusercontent.com';
-const EMAIL_TYPES = 'email.send_verification,email.send_password_reset,email.send_already_registered,email.send_password_reset_no_password';
+const PASSWORD_TYPES = 'email.send_verification,email.send_password_reset,email.send_already_registered,email.send_password_reset_no_password';
+// Added with any e-mail method: changing the address.
+const CHANGE_TYPES = 'email.send_email_change,email.send_email_changed';
+const EMAIL_TYPES = `${PASSWORD_TYPES},${CHANGE_TYPES}`;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -149,9 +152,9 @@ describe('init', () => {
     const withPassword = await runCli(['init', '--yes', '--email-link', '--out', link], noQuestions);
     const linkOnly = await runCli(['init', '--yes', '--no-password', '--email-link', '--out', alone], noQuestions);
 
-    expect(readEnvFile(link).WEBHOOK_EVENTS).toBe(`${EMAIL_TYPES},email.send_signin_link`);
+    expect(readEnvFile(link).WEBHOOK_EVENTS).toBe(`${PASSWORD_TYPES},email.send_signin_link,${CHANGE_TYPES}`);
     expect(withPassword.output).toContain('providers: [new Password(), new EmailLink()]');
-    expect(readEnvFile(alone).WEBHOOK_EVENTS).toBe('email.send_signin_link,email.send_already_registered');
+    expect(readEnvFile(alone).WEBHOOK_EVENTS).toBe(`email.send_signin_link,email.send_already_registered,${CHANGE_TYPES}`);
     expect(linkOnly).toMatchObject({ exitCode: 0, output: expect.stringContaining('providers: [new EmailLink()]') });
     // The webhook that sends the e-mails is still needed.
     expect(await loadConfig({ ...readEnvFile(alone), DATABASE_URL: `sqlite:${tempFile('madauth.db')}` })).toMatchObject({ password: undefined });
