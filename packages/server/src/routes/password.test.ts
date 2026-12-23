@@ -665,7 +665,7 @@ describe('configuration', () => {
       github: null,
       password: { minLength: 8, minScore: 2, secondFactor: 'none' },
       authenticator: null,
-      email: { verification: true },
+      email: { verification: true, change: true },
       // The test receiver asks for every type, email.send_signin_link and sms.send_code included: the e-mail link and SMS codes are configured and on.
       emailLink: { secondFactor: 'none' },
       sms: true,

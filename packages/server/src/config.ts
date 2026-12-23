@@ -106,6 +106,11 @@ export function sendsSignInEmails(config: Pick<MadauthConfig, 'webhook'>): boole
   return !!config.webhook?.events.has('email.send_signin_link');
 }
 
+/** Whether the webhook sends the e-mail that confirms a new address (`email.send_email_change`), so users can change theirs. */
+export function sendsEmailChanges(config: Pick<MadauthConfig, 'webhook'>): boolean {
+  return !!config.webhook?.events.has('email.send_email_change');
+}
+
 /** Whether the webhook sends the SMS (`sms.send_code`), so SMS codes can be a second factor. */
 export function sendsSms(config: Pick<MadauthConfig, 'webhook'>): boolean {
   return !!config.webhook?.events.has('sms.send_code');

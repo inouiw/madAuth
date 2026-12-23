@@ -15,10 +15,13 @@ export const WEBHOOK_TYPES = [
   'email.send_signin_link',
   'email.send_already_registered',
   'email.send_password_reset_no_password',
+  'email.send_email_change',
+  'email.send_email_changed',
   'sms.send_code',
   'user.signing_up',
   'user.signed_up',
   'user.email_verified',
+  'user.email_changed',
   'user.password_reset',
   'user.password_changed',
   'user.signed_in',
@@ -39,7 +42,15 @@ export const WEBHOOK_TYPES = [
 ] as const;
 
 /** The calls that hand over an e-mail (as opposed to events and checks). */
-export const EMAIL_TYPES = ['email.send_verification', 'email.send_password_reset', 'email.send_signin_link', 'email.send_already_registered', 'email.send_password_reset_no_password'] as const satisfies readonly WebhookType[];
+export const EMAIL_TYPES = [
+  'email.send_verification',
+  'email.send_password_reset',
+  'email.send_signin_link',
+  'email.send_already_registered',
+  'email.send_password_reset_no_password',
+  'email.send_email_change',
+  'email.send_email_changed',
+] as const satisfies readonly WebhookType[];
 
 /** The calls that hand over an SMS: `sms.send_code`, the code a user confirms their number or signs in with. */
 export const SMS_TYPES = ['sms.send_code'] as const satisfies readonly WebhookType[];

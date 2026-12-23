@@ -991,7 +991,7 @@ describe('signing up with the app alone', () => {
       github: null,
       password: null,
       authenticator: { signIn: true, signUp: true },
-      email: { verification: true },
+      email: { verification: true, change: false },
       emailLink: null,
       sms: false,
       passkey: null,

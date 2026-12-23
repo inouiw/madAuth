@@ -377,6 +377,17 @@ A user adds a method with its own call: `Madauth.passkey.add()`, `Madauth.passwo
 
 A user with more than one second factor chooses which one a sign-in asks for first with `Madauth.secondFactor.setPreferred(factor)` (`passkey`, `authenticator` or `sms`; `null` for the usual order: a passkey, then the app, then SMS). The others stay offered in `factors`. It takes no recent sign-in, and fails with `method_not_found` for a factor the user doesn't have or that is off. While the preferred one is gone, the usual order applies.
 
+## The address: `Madauth.email`
+
+A signed-in user [changes their address](sign-in-methods.md#changing-the-address) in two steps. `changeable` says whether the server offers it (its webhook sends `email.send_email_change`); `Madauth.currentUser.email` is the address to show.
+
+| Method | Resolves to | Errors |
+| --- | --- | --- |
+| `change({ email, redirectTo? })` | — once the link and code went to the new address; the same when another account has it (its owner is told) | `invalid_email`, `same_email`, `too_soon` (an e-mail went to the user less than a minute ago), `reauth_required`, `no_session`, `flow_not_enabled`, `temporarily_unavailable` |
+| `confirmChange({ code })` | `{ email }`: the address is changed, and `Madauth.currentUser` has it | `code_invalid`, `codes_locked`, `email_taken` (another account took the address meanwhile), `no_session`, `flow_not_enabled` |
+
+Asking takes a sign-in within the last two minutes, like adding a method. The link in the e-mail opens `redirectTo` (default: the current page) with `#madauth_change=…`: `Madauth.initialize` makes the change, in any browser, and its result has `emailChanged` (the new address), or the error (`link_invalid`, `email_taken`). Where the user is signed in, the session shows the new address at once; their other sessions at their next check.
+
 ## API keys: `Madauth.apiKeys`
 
 A user's keys for programs that call your API, or madAuth's admin API, in their name. See [API keys](api-keys.md).

@@ -335,7 +335,7 @@ describe('switching sign-in methods off and on', () => {
       github: null,
       password: null,
       authenticator: null,
-      email: { verification: false },
+      email: { verification: false, change: false },
       emailLink: null,
       sms: false,
       passkey: null,

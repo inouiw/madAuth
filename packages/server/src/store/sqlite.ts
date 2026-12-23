@@ -85,7 +85,9 @@ export function createSqliteAdapter(path: string): StoreAdapter {
       const names = Object.keys(patch);
       if (!names.length) return 0;
       const w = whereSql(fields, where);
-      const sql = `UPDATE ${tableName(model)} SET ${names.map((f) => `${column(fields, f)} = ?`).join(', ')}${w.sql}`;
+      // A unique value another record has leaves the record as it was, uncounted (OR IGNORE skips that row).
+      const ignore = names.some((f) => fields[f]?.unique) ? ' OR IGNORE' : '';
+      const sql = `UPDATE${ignore} ${tableName(model)} SET ${names.map((f) => `${column(fields, f)} = ?`).join(', ')}${w.sql}`;
       return Number(db.prepare(sql).run(...names.map((f) => toSql(patch[f])), ...w.params).changes);
     },
 

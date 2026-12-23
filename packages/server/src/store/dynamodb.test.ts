@@ -222,6 +222,38 @@ describe('DynamoDB adapter', () => {
     ]);
   });
 
+  it('moves a unique value in the transaction that changes the record, only while the record still holds the old one', async () => {
+    const { client, sent } = scriptedClient([{ Item: userItem }, {}, { Item: userItem }, awsError('TransactionCanceledException', ['None', 'None', 'ConditionalCheckFailed'])]);
+    const store = createDynamoDbAdapter({ tableName: 'madauth', client });
+
+    expect(await store.update('user', { id: 'usr_1' }, { email: 'Grace@example.com', emailNormalized: 'grace@example.com' })).toBe(1);
+
+    expect(sent.map((s) => s.command)).toEqual(['GetItemCommand', 'TransactWriteItemsCommand']);
+    const [update, removeOld, putNew] = sent[1].input.TransactItems;
+    expect(update.Update.ConditionExpression).toBe('attribute_exists(pk) AND #w0 = :w0 AND #w1 = :w1');
+    expect(update.Update.ExpressionAttributeValues).toMatchObject({ ':w0': { S: 'usr_1' }, ':w1': { S: 'ada@example.com' } });
+    expect(removeOld).toEqual({
+      Delete: {
+        TableName: 'madauth',
+        Key: { pk: { S: 'u|user|emailNormalized|ada@example.com' }, sk: { S: '#' } },
+        ConditionExpression: '#ref = :ref',
+        ExpressionAttributeNames: { '#ref': 'ref' },
+        ExpressionAttributeValues: { ':ref': { S: 'usr_1' } },
+      },
+    });
+    expect(putNew).toEqual({
+      Put: {
+        TableName: 'madauth',
+        Item: { pk: { S: 'u|user|emailNormalized|grace@example.com' }, sk: { S: '#' }, ref: { S: 'usr_1' } },
+        ConditionExpression: 'attribute_not_exists(pk)',
+      },
+    });
+
+    // The new value is taken: nothing is written, and the update counts 0.
+    expect(await store.update('user', { id: 'usr_1' }, { emailNormalized: 'grace@example.com' })).toBe(0);
+    expect(sent.length).toBe(4);
+  });
+
   it('a duplicate is refused without trying again', async () => {
     const { client, sent } = scriptedClient([awsError('TransactionCanceledException', ['None', 'ConditionalCheckFailed'])]);
     const store = createDynamoDbAdapter({ tableName: 'madauth', client });
@@ -313,7 +345,7 @@ describe('DynamoDB adapter', () => {
     const { client, sent } = scriptedClient([]);
     const store = createDynamoDbAdapter({ tableName: 'madauth', client });
 
-    await expect(store.update('user', { id: 'usr_1' }, { emailNormalized: 'x@example.com' })).rejects.toThrow(/can't change "emailNormalized"/);
+    await expect(store.update('user', { id: 'usr_1' }, { id: 'usr_2' })).rejects.toThrow(/can't change "id"/);
     await expect(store.update('account', { id: 'acc_1' }, { userId: 'usr_2' })).rejects.toThrow(/can't change "userId"/);
     await expect(store.findOne('nope', { id: 'x' })).rejects.toThrow(/Unknown model/);
     await expect(store.findOne('user', { nope: 1 })).rejects.toThrow(/Unknown field/);

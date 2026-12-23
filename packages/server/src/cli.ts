@@ -355,6 +355,8 @@ async function init(options: CliOptions, io: CliIo): Promise<CliResult> {
     ...(password ? ['email.send_verification', 'email.send_password_reset', 'email.send_already_registered', 'email.send_password_reset_no_password'] : []),
     ...(authenticator ? ['email.send_verification', 'email.send_already_registered'] : []),
     ...(emailLink ? ['email.send_signin_link', 'email.send_already_registered'] : []),
+    // Every e-mail method signs in with the address, so users can change it: the link to the new address, the notice to the old one.
+    ...(emails ? ['email.send_email_change', 'email.send_email_changed'] : []),
     ...(sms ? ['sms.send_code', 'user.second_factor_enabled', 'user.second_factor_disabled'] : []),
   ]
     .filter((type, i, all) => all.indexOf(type) === i)

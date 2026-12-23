@@ -136,7 +136,8 @@ const pause = (attempt: number) =>
  * and the sort key `sk`, both of type string (see "DynamoDB" in docs/server.md).
  *
  * A filter must contain the record's id, a unique field or an indexed field: the adapter never scans the
- * table to find records, only for `scan`. Unique and indexed fields can't be changed by `update`.
+ * table to find records, only for `scan`. Indexed fields can't be changed by `update`; a unique field can, in one
+ * transaction that moves its unique value.
  */
 export function createDynamoDbAdapter(options: DynamoDbAdapterOptions): StoreAdapter {
   const { tableName } = options;
@@ -272,16 +273,15 @@ export function createDynamoDbAdapter(options: DynamoDbAdapterOptions): StoreAda
       const changes = Object.entries(patch);
       checkFields(fields, [...Object.keys(where), ...Object.keys(patch)]);
       for (const [field] of changes) {
-        if (fields[field].primaryKey || fields[field].unique || fields[field].index) {
+        if (fields[field].primaryKey || fields[field].index) {
           throw new Error(`The DynamoDB adapter can't change "${field}" of a "${model}" record: it is a key.`);
         }
       }
       if (!changes.length) return 0;
 
       const primaryKey = primaryKeyOf(fields);
-      const condition = stillMatches(where);
-      const names = { ...condition.names };
-      const values = { ...condition.values };
+      const names: Record<string, string> = {};
+      const values: Item = {};
       const assignments = changes.map(([field, value], i) => {
         names[`#p${i}`] = field;
         values[`:p${i}`] = toAttribute(value);
@@ -293,42 +293,70 @@ export function createDynamoDbAdapter(options: DynamoDbAdapterOptions): StoreAda
       if (ttl !== undefined) names['#ttl'] = TTL_ATTRIBUTE;
       if (ttl) values[':ttl'] = ttl[TTL_ATTRIBUTE];
       const ttlChange = ttl === undefined ? '' : ttl ? ', #ttl = :ttl' : ' REMOVE #ttl';
+      // A unique field that changes moves its unique value: the old one goes, the new one must not be taken yet.
+      const movedUnique = changes.filter(([field]) => fields[field].unique).map(([field]) => field);
       // With the id in the filter, the condition alone decides; there is nothing to look up first, unless the
-      // keys of the record's unique values and index entries are needed for their `ttl`.
+      // keys of the record's unique values and index entries are needed, for their `ttl` or the unique values that move.
+      const needsRow = ttl !== undefined || movedUnique.length > 0;
       const byId = where[primaryKey];
       const rows: { id: string; row: Row | null }[] =
         byId !== undefined && byId !== null
-          ? [{ id: String(byId), row: ttl === undefined ? null : await getRecord(model, fields, String(byId)) }]
+          ? [{ id: String(byId), row: needsRow ? await getRecord(model, fields, String(byId)) : null }]
           : (await find(model, where)).map((row) => ({ id: String(row[primaryKey]), row }));
-      // A transaction, not an UpdateItem: its idempotency token makes the SDK's retry after a lost response
-      // succeed again instead of failing its own condition, so the count stays exact.
-      const written = await Promise.all(
-        rows.map(({ id, row }) =>
-          transact([
-            {
-              Update: {
-                TableName: tableName,
-                Key: recordKey(model, id),
-                UpdateExpression: `SET ${assignments.join(', ')}${ttlChange}`,
-                ConditionExpression: condition.text,
-                ExpressionAttributeNames: names,
-                ExpressionAttributeValues: values,
-              },
+
+      const writeOne = ({ id, row }: { id: string; row: Row | null }): Promise<boolean> => {
+        if (needsRow && !row) return Promise.resolve(false);
+        const moving = row ? movedUnique.filter((field) => row[field] !== patch[field]) : [];
+        // The record must still hold the unique values read, so the ones deleted are its own.
+        const condition = stillMatches({ ...where, ...Object.fromEntries(moving.map((field) => [field, row![field]])) });
+        const after = row ? { ...row, ...patch } : null;
+        const unchangedKeys = row ? derivedKeys(model, fields, row, id).filter((key) => !moving.some((field) => key.pk.S === uniqueKey(model, field, row[field]).pk.S)) : [];
+        const newTtl = after ? (ttlOf(fields, after) ?? {}) : {};
+        // A transaction, not an UpdateItem: its idempotency token makes the SDK's retry after a lost response
+        // succeed again instead of failing its own condition, so the count stays exact.
+        return transact([
+          {
+            Update: {
+              TableName: tableName,
+              Key: recordKey(model, id),
+              UpdateExpression: `SET ${assignments.join(', ')}${ttlChange}`,
+              ConditionExpression: condition.text,
+              ExpressionAttributeNames: { ...names, ...condition.names },
+              ExpressionAttributeValues: { ...values, ...condition.values },
             },
-            ...(ttl !== undefined && row
-              ? derivedKeys(model, fields, row, id).map((key) => ({
-                  Update: {
-                    TableName: tableName,
-                    Key: key,
-                    UpdateExpression: ttl ? 'SET #ttl = :ttl' : 'REMOVE #ttl',
-                    ExpressionAttributeNames: { '#ttl': TTL_ATTRIBUTE },
-                    ...(ttl ? { ExpressionAttributeValues: { ':ttl': ttl[TTL_ATTRIBUTE] } } : {}),
+          },
+          ...(ttl !== undefined
+            ? unchangedKeys.map((key) => ({
+                Update: {
+                  TableName: tableName,
+                  Key: key,
+                  UpdateExpression: ttl ? 'SET #ttl = :ttl' : 'REMOVE #ttl',
+                  ExpressionAttributeNames: { '#ttl': TTL_ATTRIBUTE },
+                  ...(ttl ? { ExpressionAttributeValues: { ':ttl': ttl[TTL_ATTRIBUTE] } } : {}),
+                },
+              }))
+            : []),
+          ...moving.flatMap((field): TransactWriteItem[] => [
+            ...(row![field] === null
+              ? []
+              : [
+                  {
+                    Delete: {
+                      TableName: tableName,
+                      Key: uniqueKey(model, field, row![field]),
+                      ConditionExpression: '#ref = :ref',
+                      ExpressionAttributeNames: { '#ref': 'ref' },
+                      ExpressionAttributeValues: { ':ref': { S: id } },
+                    },
                   },
-                }))
-              : []),
+                ]),
+            ...(patch[field] === null
+              ? []
+              : [{ Put: { TableName: tableName, Item: { ...uniqueKey(model, field, patch[field]), ref: { S: id }, ...newTtl }, ConditionExpression: 'attribute_not_exists(pk)' } }]),
           ]),
-        ),
-      );
+        ]);
+      };
+      const written = await Promise.all(rows.map(writeOne));
       return written.filter(Boolean).length;
     },
 

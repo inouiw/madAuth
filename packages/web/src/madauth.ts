@@ -1,4 +1,5 @@
 import {
+  CHANGE_LINK_PARAM,
   EXPIRY_COOKIE,
   REDIRECT_EMAIL_PARAM,
   REDIRECT_ERROR_PARAM,
@@ -26,6 +27,7 @@ import { createSessionsApi } from './scopes/sessions.js';
 import { createDeviceApi } from './scopes/device.js';
 import { createConnectionsApi, createConsentApi } from './scopes/connections.js';
 import { createTokensApi } from './scopes/tokens.js';
+import { createEmailApi } from './scopes/email-change.js';
 import { createEmailLinkApi } from './scopes/email-link.js';
 import { createGitHubApi } from './scopes/github.js';
 import { createAppleApi } from './scopes/apple.js';
@@ -98,9 +100,10 @@ export type AuthStateListener = (user: MadauthUser | null) => void;
  * e.g. when a redirect sign-in failed although madAuth is ready; empty when nothing was left out. `linked`
  * is set when the page came back from a redirect that added a provider (Google, GitHub, an OpenID Connect
  * provider) to the signed-in user's methods (a button with `purpose: 'link'`); one that failed is the
- * failure, e.g. `account_taken`.
+ * failure, e.g. `account_taken`. `emailChanged` is the user's new address when the page was opened from the link
+ * that confirms it (see `Madauth.email.change`); one that failed is the failure, e.g. `link_invalid` or `email_taken`.
  */
-export type InitializeResult = Result & { leftOut: LoginMethodId[]; linked?: LoginMethodId };
+export type InitializeResult = Result & { leftOut: LoginMethodId[]; linked?: LoginMethodId; emailChanged?: string };
 
 interface State {
   serverUrl: string;
@@ -122,6 +125,8 @@ const listeners = new Set<AuthStateListener>();
 let pendingError: MadauthError | undefined;
 /** A sign-in whose first step is done and that goes on with a second step. */
 let pendingStep: PendingStep | undefined;
+/** The outcome of the link that confirms a new address, shown when the dialog next opens. */
+let pendingEmailChange: Result<{ email: string }> | undefined;
 /** The locale from `initialize` or `setLocale`; without one the page's or the browser's language counts. */
 let configuredLocale: string | undefined;
 const localeListeners = new Set<() => void>();
@@ -190,19 +195,25 @@ function continueSignIn(pending: PendingStep): void {
 
 /** Whether the dialog is about to open by itself, so a page load with a reason or two opens it once. */
 let dialogQueued = false;
+/** The view it opens on: the user's methods win over the sign-in, for a reason that needs them. */
+let queuedView: 'signin' | 'methods' = 'signin';
 
-/** Opens madAuth's dialog by itself (with `ui: 'dialog'`) once madAuth is ready. */
-function openDialogSoon(): void {
-  if (state?.ui !== 'dialog' || dialogQueued) return;
+/** Opens madAuth's dialog by itself (with `ui: 'dialog'`) once madAuth is ready: on the sign-in, or on the user's methods. */
+function openDialogSoon(view: 'signin' | 'methods' = 'signin'): void {
+  if (state?.ui !== 'dialog') return;
+  if (view === 'methods') queuedView = 'methods';
+  if (dialogQueued) return;
   dialogQueued = true;
   void whenReady().then(() => {
     dialogQueued = false;
+    const opening = queuedView;
+    queuedView = 'signin';
     // Without the dialog (`@madauth/web/client`) there is nothing to open: say so, since nobody awaits this.
     if (!customElements.get('madauth-login')) {
       console.error('[madauth]', 'invalid_options', "madAuth's dialog would open now, but '@madauth/web/client' leaves it out: pass ui: 'custom' to Madauth.initialize and show your own screen, or import from '@madauth/web'.");
       return;
     }
-    void Madauth.showSignInDialog();
+    void (opening === 'methods' && user ? Madauth.showManageSignInMethodsDialog() : Madauth.showSignInDialog());
   });
 }
 
@@ -286,6 +297,22 @@ async function handleSignInLink(ctx: ProviderContext, providers: Map<LoginMethod
   const res = await ctx.request<{ user: MadauthUser }>('/auth/email-link/verify', { method: 'POST', body: { token } });
   if (res.ok) ctx.signedIn(res.data.user);
   else ctx.signInFailed(res.error);
+}
+
+/**
+ * Opened from the link that confirms a new address: makes the change, and reads the session again, so a user
+ * signed in at this browser shows the new address. Resolves to the outcome, or undefined without such a link.
+ */
+async function handleChangeLink(ctx: ProviderContext): Promise<Result<{ email: string }> | undefined> {
+  const token = takeHashParam(CHANGE_LINK_PARAM);
+  if (!token) return undefined;
+  const body = { token, redirectTo: location.href.split('#')[0], locale: ctx.locale };
+  const res = await ctx.request<{ email: string }>('/auth/email/change/confirm', { method: 'POST', body });
+  // A failure is initialize's result, which logs it.
+  if (!res.ok) return { isSuccess: false, error: res.error };
+  const session = await ctx.request<{ user: MadauthUser }>('/auth/session');
+  if (session.ok) setUser(session.data.user);
+  return ok({ email: res.data.email });
 }
 
 /** The form of an OpenID Connect provider's id, as the server allows it. */
@@ -404,6 +431,7 @@ async function initialize(target: State, run: number): Promise<{ ready: Result; 
   for (const provider of automaticProviders(config.data, providers)) providers.set(provider.method, provider);
   await handleVerifyLink(ctx);
   await handleSignInLink(ctx, providers);
+  const emailChange = await handleChangeLink(ctx);
   const linked = handleRedirectReturn(ctx);
   // A provider for a method the server doesn't offer (e.g. GoogleRedirect without a Google client on
   // the server) is left out, so the page works with the other methods: the server's configuration
@@ -425,9 +453,16 @@ async function initialize(target: State, run: number): Promise<{ ready: Result; 
   }
   // Opened from a password reset link: show the dialog's "new password" form once madAuth is ready.
   if (Madauth.password.pendingReset) openDialogSoon();
-  // A failed redirect sign-in is reported by initialize, but madAuth itself is ready.
-  const extra = linked ? { linked } : {};
-  return { ready: ok(), result: signInError ? { isSuccess: false, error: signInError, leftOut, ...extra } : { isSuccess: true, leftOut, ...extra } };
+  // Opened from the link that confirms a new address: the dialog says how it went, on the user's methods if they are signed in here.
+  // With `ui: 'custom'` the app shows it from `emailChanged` itself, so nothing is kept for a dialog.
+  if (emailChange && target.ui === 'dialog') {
+    pendingEmailChange = emailChange;
+    openDialogSoon(user ? 'methods' : 'signin');
+  }
+  // A failed redirect sign-in (or address change) is reported by initialize, but madAuth itself is ready.
+  const error = signInError ?? (emailChange && !emailChange.isSuccess ? emailChange.error : undefined);
+  const extra = { ...(linked ? { linked } : {}), ...(emailChange?.isSuccess ? { emailChanged: emailChange.email } : {}) };
+  return { ready: ok(), result: error ? { isSuccess: false, error, leftOut, ...extra } : { isSuccess: true, leftOut, ...extra } };
 }
 
 async function whenReady(): Promise<Result> {
@@ -837,6 +872,9 @@ export const Madauth = {
   /** The signed-in user's sign-in methods: listing and removing them. */
   methods: createMethodsApi(core),
 
+  /** The signed-in user's e-mail address: changing it, confirmed by a link or code sent to the new one. */
+  email: createEmailApi(core),
+
   /** The signed-in user's second factors: which one a sign-in asks for first. */
   secondFactor: createSecondFactorApi(core),
 
@@ -933,6 +971,13 @@ export function takePendingError(): MadauthError | undefined {
   return error;
 }
 
+/** Returns and clears the outcome of the link that confirmed a new address, if the page was opened from one. */
+export function takePendingEmailChange(): Result<{ email: string }> | undefined {
+  const change = pendingEmailChange;
+  pendingEmailChange = undefined;
+  return change;
+}
+
 /** The step a sign-in that started outside the dialog goes on with, if any; the dialog takes it over. */
 export function takePendingStep(): PendingStep | undefined {
   const pending = pendingStep;
@@ -949,7 +994,9 @@ export function resetMadauthForTests(): void {
   userKnown = false;
   pendingError = undefined;
   pendingStep = undefined;
+  pendingEmailChange = undefined;
   dialogQueued = false;
+  queuedView = 'signin';
   configuredLocale = undefined;
   listeners.clear();
   localeListeners.clear();

@@ -112,14 +112,16 @@ interface StoredVerification {
   codeHash: string;
   attempts: number;
   expiresAt: number;
+  /** The new address of an address change; null for the other purposes, and in records from before schema version 19. */
+  email?: string | null;
 }
 
 /**
  * What a link and code are for: confirming an address, resetting the password, signing in (the e-mail link),
- * or an SMS code (no link is sent for it). `passkey` notes an answer of a passkey that was accepted, so it
- * counts once (see {@link Users.useCeremony}).
+ * changing the address (the link and code go to the new one), or an SMS code (no link is sent for it).
+ * `passkey` notes an answer of a passkey that was accepted, so it counts once (see {@link Users.useCeremony}).
  */
-export type VerificationPurpose = 'verify' | 'reset' | 'signin' | 'sms' | 'passkey';
+export type VerificationPurpose = 'verify' | 'reset' | 'signin' | 'change' | 'sms' | 'passkey';
 
 /** The methods an unconfirmed sign-up can set an account for before the address is proven, see {@link Users.dropUnprovenAccounts}. */
 export type UnprovenMethod = 'password' | 'email-link';
@@ -153,10 +155,23 @@ export function codesLocked(user: StoredUser, now: number): boolean {
 /** How often a write that compares what it read is tried again when another request changed it in between. */
 const MAX_TRIES = 3;
 
-/** `userId` is null if the code was wrong, expired or used; `locked` if the user's codes no longer work at all. */
+/**
+ * `userId` is null if the code was wrong, expired or used; `locked` if the user's codes no longer work at all.
+ * `email` is the new address of an address change whose code it was.
+ */
 export interface CodeResult {
   userId: string | null;
   locked: boolean;
+  email?: string | null;
+}
+
+/**
+ * Whether the user is a sign-up nobody finished: the address was never proven, no session ever started, and no
+ * admin attached claims. Whoever proves the address, by a sign-up or by changing their own address to it, takes
+ * its place. A user whose sign-in an admin reset is not one: they keep their id, claims and roles.
+ */
+export function isUnprovenSignUp(user: StoredUser): boolean {
+  return !user.emailVerified && user.signedUpAt === 0 && !user.claims;
 }
 
 /** A new random id with a type prefix, e.g. `usr_…`. */
@@ -747,9 +762,20 @@ export class Users {
   async deleteById(id: string, ifClaims?: string | null): Promise<boolean> {
     const user = await this.findById(id);
     if (!user) return false;
-    // The user record goes first: from then on nobody can sign in, and a sign-up with the address starts afresh.
     // With `ifClaims`, only while the claims are still the ones the caller checked.
-    const where: Where = ifClaims === undefined ? { id: user.id } : { id: user.id, claims: ifClaims };
+    return this.deleteUser(user, ifClaims === undefined ? { id: user.id } : { id: user.id, claims: ifClaims });
+  }
+
+  /**
+   * Deletes a sign-up nobody finished (see {@link isUnprovenSignUp}) with all its records, only while it still is
+   * one: whoever proves its address takes its place. Resolves to false if it is gone or was finished meanwhile.
+   */
+  async dropUnprovenSignUp(user: StoredUser): Promise<boolean> {
+    return isUnprovenSignUp(user) && this.deleteUser(user, { id: user.id, emailVerified: false, signedUpAt: 0, claims: null });
+  }
+
+  private async deleteUser(user: StoredUser, where: Where): Promise<boolean> {
+    // The user record goes first: from then on nobody can sign in, and a sign-up with the address starts afresh.
     if ((await this.store.delete('user', where)) !== 1) return false;
     // The user is gone now, so the deletion has to finish: a retry would find no session and send no event.
     // Records left behind belong to a user ID that no longer exists; a Google sign-in that meets such an
@@ -776,8 +802,18 @@ export class Users {
     return (await this.store.update('user', { id: user.id, wrongDeviceCodes: user.wrongDeviceCodes }, patch)) === 1;
   }
 
-  async updateUser(id: string, patch: Partial<Omit<StoredUser, 'id'>>): Promise<void> {
+  async updateUser(id: string, patch: Partial<Omit<StoredUser, 'id' | 'email' | 'emailNormalized'>>): Promise<void> {
     await this.store.update('user', { id }, patch as Row);
+  }
+
+  /**
+   * Gives the user another address (`emailNormalized` as normalizeEmail makes it), confirmed or not, while their
+   * address is still the one read. Resolves to false if another user has the address, or the user's changed or
+   * is gone meanwhile.
+   */
+  async changeEmail(user: StoredUser, email: string, emailNormalized: string, emailVerified: boolean): Promise<boolean> {
+    const patch: Row = { email, emailNormalized, emailVerified };
+    return (await this.store.update('user', { id: user.id, emailNormalized: user.emailNormalized }, patch)) === 1;
   }
 
   /**
@@ -829,7 +865,7 @@ export class Users {
    * Starts a verification, password reset or e-mail link sign-in: replaces the user's earlier one for the same purpose and
    * returns the link token and the code for the e-mail. Only their hashes are stored.
    */
-  async issueVerification(userId: string, purpose: VerificationPurpose, ttlMs: number): Promise<{ token: string; code: string }> {
+  async issueVerification(userId: string, purpose: VerificationPurpose, ttlMs: number, email: string | null = null): Promise<{ token: string; code: string }> {
     await this.store.delete('verification', { userId, purpose });
     const token = generateLinkToken();
     const code = generateCode();
@@ -840,6 +876,7 @@ export class Users {
       codeHash: await codeHash(this.keyService, code),
       attempts: 0,
       expiresAt: Date.now() + ttlMs,
+      email,
     };
     await this.store.create('verification', record as unknown as Row);
     return { token, code };
@@ -853,9 +890,15 @@ export class Users {
 
   /** Uses up the verification a link token belongs to. Resolves to its user ID, or null if invalid, expired or used. */
   async consumeLinkToken(token: string, purpose: VerificationPurpose): Promise<string | null> {
+    return (await this.consumeLink(token, purpose))?.userId ?? null;
+  }
+
+  /** {@link consumeLinkToken}, with the new address of an address change. */
+  async consumeLink(token: string, purpose: VerificationPurpose): Promise<{ userId: string; email: string | null } | null> {
     const id = hashLinkToken(token);
     const record = (await this.store.findOne('verification', { id, purpose })) as StoredVerification | null;
-    return record ? this.consume(record) : null;
+    const userId = record ? await this.consume(record) : null;
+    return record && userId ? { userId, email: record.email ?? null } : null;
   }
 
   /**
@@ -891,7 +934,8 @@ export class Users {
       if (attempts >= MAX_CODE_ATTEMPTS) await this.store.delete('verification', { id: record.id });
       return { userId: null, locked: counted && wrongCodes >= MAX_WRONG_CODES };
     }
-    return { userId: await this.consume(record), locked: false };
+    const userId = await this.consume(record);
+    return { userId, locked: false, ...(userId && record.email ? { email: record.email } : {}) };
   }
 
   /**

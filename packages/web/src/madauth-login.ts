@@ -10,6 +10,7 @@ import {
   providerFor,
   providerMethods,
   readyForDialog,
+  takePendingEmailChange,
   takePendingError,
   takePendingStep,
   type SignInOptions,
@@ -106,6 +107,8 @@ type View =
   | 'methods'
   | 'add-password'
   | 'change-password'
+  | 'change-email'
+  | 'change-email-code'
   | 'api-keys'
   | 'api-key-create'
   | 'api-key-created'
@@ -128,6 +131,7 @@ const changeViews = [
   'passkey-setup',
   'methods',
   'add-password',
+  'change-email',
   'authenticator-manage',
   'authenticator-confirm',
   'api-key-create',
@@ -432,6 +436,7 @@ export class MadauthLogin extends LitElement {
     primary: { state: true },
     busy: { state: true },
     email: { state: true },
+    newEmail: { state: true },
     setup: { state: true },
     recoveryCodes: { state: true },
     useRecovery: { state: true },
@@ -470,6 +475,9 @@ export class MadauthLogin extends LitElement {
 
   /** Message shown below the heading, e.g. after picking a method that is not available yet. */
   private notice?: (strings: Strings) => string;
+
+  /** The new address the signed-in user asked for, while the code sent to it is awaited. */
+  private newEmail = '';
 
   /** Error shown below the heading. */
   private error: (MadauthError & { method?: LoginMethodId }) | null = null;
@@ -610,6 +618,7 @@ export class MadauthLogin extends LitElement {
     if (pending) this.continueWith(pending);
     const error = ready.isSuccess ? takePendingError() : ready.error;
     if (error) this.showError(error);
+    if (ready.isSuccess) this.showEmailChange((strings, email) => strings.changeEmail.changedSignIn(email));
     // Reopened with nothing changed there is no re-render, so render the providers' buttons here.
     await this.updateComplete;
     this.syncButtons();
@@ -735,7 +744,22 @@ export class MadauthLogin extends LitElement {
       this.showError(ready.error);
       return;
     }
+    this.showEmailChange((strings, email) => strings.changeEmail.changed(email));
     await this.loadMethods();
+  }
+
+  /** How the link that confirms a new address went, when the page was opened from one: `text` says it worked. */
+  private showEmailChange(text: (strings: Strings, email: string) => string): void {
+    const change = takePendingEmailChange();
+    if (!change) return;
+    if (!change.isSuccess) {
+      this.showError(change.error);
+      return;
+    }
+    const { email } = change;
+    this.notice = (strings) => text(strings, email);
+    // Signing in follows: with the new address.
+    if (this.view === 'signin' && !this.email) this.email = email;
   }
 
   /**
@@ -1239,6 +1263,9 @@ export class MadauthLogin extends LitElement {
         return s.addPassword.heading;
       case 'change-password':
         return s.changePassword.heading;
+      case 'change-email':
+      case 'change-email-code':
+        return s.changeEmail.heading;
       case 'admin-providers':
         return s.adminView.heading;
       case 'admin-add':
@@ -1316,6 +1343,8 @@ export class MadauthLogin extends LitElement {
     if ((error.code === 'invalid_provider' || error.code === 'invalid_settings') && this.view.startsWith('admin-')) return error.message;
     if (error.code === 'invalid_credentials' && error.method === 'authenticator') return s.authenticatorInvalid;
     if (error.code === 'invalid_credentials' && this.view === 'change-password') return s.changePassword.wrongCurrent;
+    if (error.code === 'too_soon' && this.view === 'change-email') return s.changeEmail.tooSoon;
+    if (error.code === 'reauth_required' && this.view === 'change-email') return s.changeEmail.reauth;
     if (error.code === 'other_method' && error.methods?.length) {
       // The provider that was refused, when a provider's sign-in got the error.
       const instead = error.method && isProviderMethod(error.method) ? nameOfMethod(error.method, s) : undefined;
@@ -1421,6 +1450,10 @@ export class MadauthLogin extends LitElement {
         return this.renderAddPassword();
       case 'change-password':
         return this.renderChangePassword();
+      case 'change-email':
+        return this.renderChangeEmail();
+      case 'change-email-code':
+        return this.renderChangeEmailCode();
       case 'api-keys':
         return this.renderApiKeys();
       case 'device-code':
@@ -2295,8 +2328,26 @@ export class MadauthLogin extends LitElement {
     // The providers the user can connect, each with its button.
     const connectable = ['google', 'github', ...providerMethods()].filter((method) => providerFor(method)?.renderButton && !has(method));
     const labelOf = (method: LoginMethodId) => (isBuiltInMethodId(method) ? v.labels[method] : nameOfMethod(method, s));
+    const address = Madauth.currentUser?.email;
     return html`
       <p class="lead">${v.lead}</p>
+      ${address
+        ? html`
+            <ul class="method-list address">
+              <li class="method" data-address>
+                ${rowIcons['email-link'] ?? null}
+                <span class="method-text">
+                  <span class="label">${v.address}</span>
+                  <span class="hint">${address}</span>
+                </span>
+                ${Madauth.email.changeable
+                  ? html`<button class="link" part="link" type="button" data-action="change-email" aria-label=${v.changeAddressLabel} ?disabled=${this.busy}
+                      @click=${() => this.goTo('change-email')}>${v.change}</button>`
+                  : null}
+              </li>
+            </ul>
+          `
+        : null}
       ${list
         ? html`
             <ul class="method-list">
@@ -2576,6 +2627,74 @@ export class MadauthLogin extends LitElement {
       return;
     }
     this.backToMethods('passwordChanged');
+  }
+
+  /** A new address for the signed-in user: a link and a code go to it. */
+  private renderChangeEmail() {
+    const s = this.strings;
+    return html`
+      <p class="lead">${s.changeEmail.lead}</p>
+      <form part="form" class="change-email" @submit=${this.onChangeEmail}>
+        <div class="field">
+          <label for="new-email">${s.changeEmail.newEmail}</label>
+          <!-- Not "email": that field's value is the address a sign-in (again) starts with, see goTo. -->
+          <input part="input" id="new-email" name="newEmail" type="email" autocomplete="email" .value=${this.newEmail} />
+        </div>
+        <button part="method" class="submit" type="submit" ?disabled=${this.busy}>
+          <span class="label">${s.changeEmail.send}</span>
+        </button>
+      </form>
+      <p class="links">
+        <button class="link" part="link" type="button" data-action="back-to-methods" @click=${() => this.backToMethods()}>${s.cancel}</button>
+      </p>
+    `;
+  }
+
+  private async onChangeEmail(e: Event): Promise<void> {
+    const { newEmail = '' } = this.fields(e);
+    this.newEmail = newEmail.trim();
+    const result = await this.run(() => Madauth.email.change({ email: this.newEmail }));
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.showError(result.error);
+      return;
+    }
+    this.goTo('change-email-code');
+  }
+
+  /** The code sent to the new address; the link in the same e-mail makes the change as well. */
+  private renderChangeEmailCode() {
+    const s = this.strings;
+    const lead = s.changeEmail.codeLead;
+    return html`
+      <p class="lead">${lead.before}<strong>${this.newEmail}</strong>${lead.after}</p>
+      <form part="form" class="code" @submit=${this.onChangeEmailCode}>
+        <div class="field">
+          <label for="code">${s.code}</label>
+          <input part="input" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" />
+        </div>
+        <button part="method" class="submit" type="submit" ?disabled=${this.busy}>
+          <span class="label">${s.changeEmail.confirm}</span>
+        </button>
+      </form>
+      <p class="links">
+        <button class="link" part="link" type="button" data-action="back-to-methods" @click=${() => this.backToMethods()}>${s.cancel}</button>
+      </p>
+    `;
+  }
+
+  private async onChangeEmailCode(e: Event): Promise<void> {
+    const { code = '' } = this.fields(e);
+    const result = await this.run(() => Madauth.email.confirmChange({ code }));
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.showError(result.error);
+      return;
+    }
+    const { email } = result;
+    this.newEmail = '';
+    this.backToMethods();
+    this.notice = (strings) => strings.changeEmail.changed(email);
   }
 
   // --- The signed-in user's API keys ---
