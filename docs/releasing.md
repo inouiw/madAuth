@@ -39,7 +39,7 @@ The checks are the same (minus the dependency range), the commit is `Release @ma
 
 Security updates of dependencies are merged and released without anyone's doing. Dependabot opens a pull request when a dependency has a known vulnerability, and [`security-updates.yml`](../.github/workflows/security-updates.yml) runs every hour on `main` ([`scripts/security-updates`](../scripts/security-updates/run.mjs)):
 
-1. It labels Dependabot's security updates `security` and merges those that are compatible: every version stays inside a caret range (`0.3` to `0.4` does not), every commit is Dependabot's own and every check passed. The others, major versions above all, stay open for a person; the run's log says why.
+1. It labels Dependabot's security updates `security` and merges those that are compatible: every version stays inside a caret range (`0.3` to `0.4` does not), every commit is Dependabot's own and every check passed. It merges one per run, since they share a lockfile. The others, major versions above all, stay open for a person; the run's log says why.
 2. Once CI has passed on `main`, a later run releases the next patch version with [`scripts/release.sh`](../scripts/release.sh). That is a normal release with everything on `main`, other merged changes included, and it deploys madauth.com, too, without an approval. A security update you merge yourself is released the same way if it had the label.
 
 It doesn't release when `main` has a version that isn't the last stable release, e.g. a prerelease: the run fails, GitHub mails about it, and the release is yours to make. The run also fails while a tag's version is missing on npm for more than an hour. `@madauth/google-identity` has no dependencies, so it isn't released this way.

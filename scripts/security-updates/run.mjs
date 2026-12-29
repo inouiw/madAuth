@@ -32,12 +32,14 @@ const release = () => {
   if (current !== released || !next) {
     throw new Error(`main has version ${current}, the last release is ${released}: release the security updates by hand`);
   }
+  // `npm version` would install the dependencies, and run their install scripts next to the App's token.
+  const env = { ...process.env, npm_config_package_lock_only: 'true', npm_config_ignore_scripts: 'true' };
   change(`Release ${next} with ${updates.map(({ number }) => `#${number}`).join(', ')}`, () =>
-    execFileSync('bash', ['scripts/release.sh', next, '--yes'], { stdio: 'inherit' }),
+    execFileSync('bash', ['scripts/release.sh', next, '--yes'], { stdio: 'inherit', env }),
   );
 };
 
-const merged = mergeSecurityUpdates({ repo, requiredChecks, mergeFlags: ['--squash'] });
-// Updates that merge together are released together, by a later run, once CI has passed on main.
-if (merged > 0) console.log('No release in this run: updates were just merged.');
+const merged = mergeSecurityUpdates({ repo, requiredChecks, mergeFlags: ['--squash'], limit: 1 });
+// The updates that can merge are released together, by the first run that has none left to merge.
+if (merged > 0) console.log('No release in this run: an update was just merged.');
 else release();
