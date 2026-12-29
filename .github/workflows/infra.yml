@@ -4,10 +4,10 @@ name: Infra
 
 on:
   pull_request:
-    paths: ['deploy/**', 'site/**', 'demo/**', 'packages/server/**', '.github/workflows/infra.yml']
+    paths: ['deploy/**', 'site/**', 'demo/**', 'packages/server/**', 'package-lock.json', '.github/workflows/infra.yml']
   push:
     branches: [main]
-    paths: ['deploy/**', 'site/**', 'demo/**', 'packages/server/**', '.github/workflows/infra.yml']
+    paths: ['deploy/**', 'site/**', 'demo/**', 'packages/server/**', 'package-lock.json', '.github/workflows/infra.yml']
 
 permissions:
   contents: read

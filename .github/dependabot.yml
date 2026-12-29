@@ -1,0 +1,28 @@
+# Security updates only: a limit of 0 turns the version updates off. The groups named `security` put the compatible ones
+# into one pull request, which .github/workflows/security-updates.yml merges and releases by itself
+# (docs/releasing.md, "Security updates"); it knows them by that name.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /deploy/aws
+      - /site/infra
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]

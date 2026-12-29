@@ -26,7 +26,7 @@ Nothing in this folder is secret.
 
 - **Secrets**: the server keeps none in the Parameter Store. Its keys are in AWS KMS, created by the stack (see [deploy/aws](../../deploy/aws/README.md)); they carry no `Project` tag, so the budget doesn't count their $3 a month. There is no webhook secret: the server calls the mailer with its role (AWS IAM), and the deploy fails while `/madauth-site/WEBHOOK_SECRET` exists. The client secrets of the Google client and the GitHub OAuth App are in the providers in DynamoDB, encrypted by KMS.
 - **The account ID** comes from the AWS credentials. `cdk.context.json` and `cdk.out/` are not committed.
-- **Deploys** run only in the GitHub environment `site`, which has required reviewers. The deploy role trusts only that environment, so pull requests can't use it.
+- **Deploys** run only in the GitHub environment `site`, which only `v*` tags and `main` may use, and need no approval. The deploy role trusts only that environment, so pull requests can't use it.
 - **Abuse limits:** the server runs with at most 5 concurrent executions and the mailer with at most 2. The MCP server has no cap of its own (the account's Lambda concurrency quota leaves no room for one): it answers a call without a valid access token at once, and keeps at most 20 notes per user, each for 30 days. A budget alert fires at $8 of the $10/month budget. The budget counts only the costs tagged `Project=madauth-site`, the tag every resource of the four stacks carries, so the account's other projects don't trip it.
 
 ## One-time setup
@@ -101,7 +101,7 @@ cd deploy/aws && npm ci && npm run build && cd ../../site/infra && npm ci
 9. **Leave the SES sandbox.** In the SES console (eu-central-1), go to **Account dashboard** → **Request production access**. Until AWS grants it, e-mails only reach verified addresses.
 
 10. **Set up GitHub deploys:**
-   - Create the environment `site` with yourself as required reviewer. Limit it to tags `v*` and the branch `main`.
+   - Create the environment `site` and limit it to tags `v*` and the branch `main`. Add yourself as required reviewer if deployments should wait for approval; the deployments of [automatic security releases](../../docs/releasing.md#security-updates) then wait too.
    - Add the variable `AWS_DEPLOY_ROLE_ARN` (the output `DeployRoleArn` of `MadAuthSiteGithub`) and the secret `ALERT_EMAIL`.
    - If the account already has a GitHub OIDC provider (an account can only have one), deploy `MadAuthSiteGithub` with `-c githubOidcProviderArn=<its ARN>`.
    - The role trusts the repository by GitHub's ids (`githubOwnerId` and `githubRepoId` in `cdk.json`, from `gh api repos/inouiw/madAuth --jq '[.owner.id, .id]'`), not by name: a repository with "immutable subject claims" on identifies itself by the ids, and a repository that later takes over the name can't deploy. Without the ids the role trusts the name, and a repository with immutable claims fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity".

@@ -11,7 +11,7 @@ packages/server  @madauth/server – the madAuth server for Docker, AWS Lambda a
 demo             demo page: plain HTML + TypeScript served by Vite, no framework (live at https://madauth.com/demo/)
 deploy/aws       AWS CDK template to host the madAuth server: Lambda, DynamoDB, keys in AWS KMS, secrets in SSM
 site             the madauth.com website (landing page and blog, see site/README.md) and its infrastructure (site/infra)
-scripts          the release script (see Releasing below) and the bundle size measurement (see Bundle size)
+scripts          the release script (see Releasing below), the automatic security updates and the bundle size measurement (see Bundle size)
 ```
 
 ## Running the demo locally
