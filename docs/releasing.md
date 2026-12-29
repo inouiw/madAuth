@@ -35,6 +35,27 @@ The checks are the same (minus the dependency range), the commit is `Release @ma
 
 `@madauth/web` depends on it with a caret range (`^0.1.0`). A patch of the module reaches madAuth users through `npm update` without a madAuth release. A new minor below 1.0, or a new major, is outside the range: widen the range in `packages/web/package.json` in the same change that needs the new version, and the next madAuth release carries it (the release script checks that the range takes the workspace version). Release the module before the madAuth release that depends on its new version, so that the published `@madauth/web` can install it.
 
+## Security updates
+
+Security updates of dependencies are merged and released without anyone's doing. Dependabot opens a pull request when a dependency has a known vulnerability, and [`security-updates.yml`](../.github/workflows/security-updates.yml) runs every hour on `main` ([`scripts/security-updates`](../scripts/security-updates/run.mjs)):
+
+1. It labels Dependabot's security updates `security` and merges those that are compatible: every version stays inside a caret range (`0.3` to `0.4` does not), every commit is Dependabot's own and every check passed. It merges one per run, since they share a lockfile. The others, major versions above all, stay open for a person; the run's log says why.
+2. Once CI has passed on `main`, a later run releases the next patch version with [`scripts/release.sh`](../scripts/release.sh). That is a normal release with everything on `main`, other merged changes included, and it deploys madauth.com, too, without an approval. A security update you merge yourself is released the same way if it had the label.
+
+It doesn't release when `main` has a version that isn't the last stable release, e.g. a prerelease: the run fails, GitHub mails about it, and the release is yours to make. The run also fails while a tag's version is missing on npm for more than an hour. `@madauth/google-identity` has no dependencies, so it isn't released this way.
+
+To see what it would do, start it from the Actions tab with "Only say what it would do", or run it in a checkout:
+
+```bash
+DRY_RUN=1 node scripts/security-updates/run.mjs
+```
+
+It does nothing until it is set up, once:
+
+1. *Settings → Advanced Security*: turn on Dependabot alerts and Dependabot security updates.
+2. Create a GitHub App without a webhook and install it on this repository, with the repository permissions Contents, Issues, Pull requests and Workflows (read and write), and Actions, Checks and Dependabot alerts (read).
+3. Add the repository variable `SECURITY_UPDATES_CLIENT_ID` with the App's client ID, and an environment `security-updates`, limited to the branch `main`, with a private key of the App as the secret `SECURITY_UPDATES_PRIVATE_KEY`.
+
 ## One-time setup
 
 npm publishes with [trusted publishing](https://docs.npmjs.com/trusted-publishers): the workflow proves who it is with GitHub's OIDC token, so there is no npm token to store or rotate, and every version it publishes gets a provenance statement.

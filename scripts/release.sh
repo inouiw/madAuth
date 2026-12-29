@@ -7,10 +7,11 @@
 #   npm run release 0.6.0-beta.1                   madAuth; a version with a suffix is a prerelease (npm's tag `next`)
 #   npm run release google-identity 0.2.0          @madauth/google-identity, tag google-identity-v0.2.0
 #   npm run release 0.6.0 --dry-run                only the checks: changes nothing
+#   bash scripts/release.sh 0.6.1 --yes            does not ask (scripts/security-updates)
 set -euo pipefail
 
 usage() {
-  echo "Usage: npm run release [google-identity] <version> [--dry-run], e.g. npm run release 0.6.0-beta.1" >&2
+  echo "Usage: npm run release [google-identity] <version> [--dry-run | --yes], e.g. npm run release 0.6.0-beta.1" >&2
   exit 2
 }
 fail() {
@@ -22,9 +23,11 @@ version=""
 package=madauth
 # npm keeps a --dry-run before its own `--` for itself, and tells it to the script this way.
 dry_run=$([ "${npm_config_dry_run:-}" = true ] && echo true || echo false)
+assume_yes=false
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=true ;;
+    --yes) assume_yes=true ;;
     -*) usage ;;
     google-identity) [ "$package" = madauth ] && [ -z "$version" ] || usage; package=google-identity ;;
     *) [ -z "$version" ] || usage; version="${arg#v}" ;;
@@ -112,8 +115,10 @@ if $dry_run; then
   echo "Dry run: every check passed, nothing was changed."
   exit 0
 fi
-read -r -p "Publish $what $version? [y/N] " answer || answer=""
-[[ "$answer" =~ ^[yY]$ ]] || fail "Cancelled: nothing was changed."
+if ! $assume_yes; then
+  read -r -p "Publish $what $version? [y/N] " answer || answer=""
+  [[ "$answer" =~ ^[yY]$ ]] || fail "Cancelled: nothing was changed."
+fi
 
 # --- The release. ---
 

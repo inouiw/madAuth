@@ -17,7 +17,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Required reviewers on this environment approve each deployment. The AWS role trusts only this environment.
+    # Only v* tags and main may use this environment, and the AWS role trusts only this environment. Nobody approves a
+    # deployment.
     environment: site
     permissions:
       contents: read

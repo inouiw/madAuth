@@ -37,7 +37,7 @@ madAuth/
 ├── demo/             # Demo app, served at madauth.com/demo
 ├── site/             # madauth.com landing page
 ├── deploy/aws/       # User-facing AWS CDK template for running the server
-├── scripts/          # The release script (npm run release <version>, see docs/releasing.md) and npm run size, the bundle size measurement (see docs/development.md)
+├── scripts/          # The release script (npm run release <version>, see docs/releasing.md), security-updates/ (merges and releases Dependabot's security updates) and npm run size, the bundle size measurement (see docs/development.md)
 └── docs/             # User-facing documentation
 ```
 

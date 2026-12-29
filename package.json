@@ -14,7 +14,8 @@
     "dev:mcp": "npm run dev:mcp -w demo",
     "build": "npm run build -w packages/google-identity && npm run build -w packages/server && npm run build -w packages/web && npm run build -w demo && npm run build -w site",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test --workspaces --if-present",
+    "test": "npm test --workspaces --if-present && npm run test:scripts",
+    "test:scripts": "node --test scripts/security-updates/rules.test.mjs",
     "release": "bash scripts/release.sh",
     "size": "npm run build -w packages/google-identity -w packages/web && node scripts/size.mjs"
   },
