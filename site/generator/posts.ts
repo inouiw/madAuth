@@ -34,6 +34,7 @@ export interface LanguageStrings {
   ctaDemo: string;
   ctaStart: string;
   footer: string;
+  legalNotice: string;
 }
 
 export const LANGUAGES = {
@@ -57,6 +58,7 @@ export const LANGUAGES = {
     ctaDemo: 'Try the demo',
     ctaStart: 'Get started',
     footer: 'MIT licensed',
+    legalNotice: 'Legal notice',
   },
   de: {
     name: 'Deutsch',
@@ -78,6 +80,7 @@ export const LANGUAGES = {
     ctaDemo: 'Demo ausprobieren',
     ctaStart: 'Loslegen',
     footer: 'MIT-Lizenz',
+    legalNotice: 'Impressum',
   },
 } satisfies Record<string, LanguageStrings>;
 
@@ -357,7 +360,7 @@ function layout(page: Layout): string {
 ${page.main}
     </main>
     <footer>
-      <p>${strings.footer} · <a href="https://github.com/inouiw/madAuth">github.com/inouiw/madAuth</a></p>
+      <p>${strings.footer} · <a href="https://github.com/inouiw/madAuth">github.com/inouiw/madAuth</a> · <a href="https://projectmatch.io/impressum">${strings.legalNotice}</a></p>
     </footer>
   </body>
 </html>

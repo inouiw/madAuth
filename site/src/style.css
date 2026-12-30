@@ -120,6 +120,16 @@ h2 {
   color: var(--muted);
 }
 
+.production {
+  padding: 48px 0 0;
+}
+
+.production p {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--muted);
+}
+
 .install {
   padding: 48px 0;
 }
