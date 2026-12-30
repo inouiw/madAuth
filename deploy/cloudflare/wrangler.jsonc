@@ -9,10 +9,15 @@
   // answers there, not past it to the origin.
   "compatibility_flags": ["global_fetch_strictly_public"],
 
-  // madAuth under your app's own domain, so its cookies are first-party: put your domain here, twice.
+  // madAuth under your app's own domain, so its cookies are first-party: put your domain here.
+  // Of /.well-known only the files madAuth serves, one by one: the others (security.txt, apple-app-site-association,
+  // ACME challenges, …) stay your app's.
   "routes": [
     { "pattern": "example.com/auth/*", "zone_name": "example.com" },
-    { "pattern": "example.com/.well-known/*", "zone_name": "example.com" }
+    { "pattern": "example.com/.well-known/jwks.json", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/webhook-keys.json", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/openid-configuration", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/oauth-authorization-server", "zone_name": "example.com" }
   ],
   // Only there: no second address on workers.dev, and no preview of a version that uses the real database.
   "workers_dev": false,

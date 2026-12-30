@@ -639,6 +639,7 @@ export { default } from '@madauth/server/cloudflare';
 
 - **Settings** are the Worker's variables, with the names from [Configuration](#configuration); `MADAUTH_SIGNING_KEY` and `WEBHOOK_SECRET` are secrets of the Worker (`wrangler secret put`), never `vars`. To load them from elsewhere, e.g. the Secrets Store, export `createWorker({ env })` instead: `env` gets the Worker's bindings and returns the settings, once per instance.
 - **Users** are in [D1](#cloudflare-d1): `DATABASE_URL=d1:<binding>`.
+- **Routes**: `/auth/*` of your app's domain, and one for each file madAuth serves under `/.well-known/`: `jwks.json`, `webhook-keys.json`, `openid-configuration` and `oauth-authorization-server`. Don't route `/.well-known/*`: the Worker answers 404 for files it doesn't know, so your app's own, e.g. `apple-app-site-association`, `security.txt` or an ACME challenge, would be gone.
 - **The compatibility date** must be 2026-08-04 or later, which includes the Node.js compatibility madAuth needs; with an earlier one, add the flag `nodejs_compat`.
 - **Add the flag `global_fetch_strictly_public`** if your webhook receiver or `API_KEY_SCOPES_URL` is on the same domain: without it, Cloudflare sends such a call past your Workers to the origin.
 

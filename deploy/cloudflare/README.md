@@ -26,7 +26,7 @@ npm install
 
 In `wrangler.jsonc`, replace `example.com` with your domain, in `routes`, `MADAUTH_ISSUER` and `ALLOWED_ORIGINS`. Set `INITIAL_ADMIN_EMAIL` to your address, and `WEBHOOK_URL` and `WEBHOOK_EVENTS` if you have a receiver. Every setting is in [Configuration](../../docs/server.md#configuration).
 
-The routes put madAuth under `/auth/*` and `/.well-known/*` of your app's own domain, so its cookies are first-party. The rest of the domain stays as it is.
+The routes put madAuth under `/auth/*` of your app's own domain, so its cookies are first-party, and send it the four files it serves under `/.well-known/`. The rest of the domain stays as it is, your app's own files under `/.well-known/` (`security.txt`, `apple-app-site-association`, `assetlinks.json`, ACME challenges) among them.
 
 ## 3. Make the keys
 
@@ -73,6 +73,8 @@ npm install @madauth/server@latest
 ```bash
 npx wrangler deploy
 ```
+
+If the new version serves another file under `/.well-known/`, [Upgrading](../../docs/upgrading.md) says so: add a route for it to `wrangler.jsonc`.
 
 The first request after a deploy upgrades the tables if the new version needs it. See [Cloudflare D1](../../docs/server.md#cloudflare-d1) for backups and rolling back.
 

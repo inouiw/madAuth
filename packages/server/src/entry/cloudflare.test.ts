@@ -1,8 +1,12 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { unstable_readConfig } from 'wrangler';
+import { createApp } from '../app.js';
 import { base32Decode, stepOf, totp } from '../authenticator.js';
 import { generateSigningKey, generateWebhookKey } from '../keys.js';
+import { loadConfig } from '../load-config.js';
 import { hashPassword, verifyPassword } from '../password.js';
 import { openD1Adapter } from '../store/d1.js';
 import type { StoreAdapter } from '../store/schema.js';
@@ -250,5 +254,20 @@ describe('createWorker', () => {
     await expect(
       start({ WEBHOOK_URL: 'https://abc.lambda-url.eu-central-1.on.aws/', WEBHOOK_AUTH: 'aws-iam', WEBHOOK_EVENTS: 'user.signed_in' }),
     ).rejects.toThrow(/WEBHOOK_AUTH=aws-iam is not available on Cloudflare Workers/);
+  });
+});
+
+describe('the template deploy/cloudflare', () => {
+  // A path that fails here is new: route it in wrangler.jsonc, list it in "Cloudflare Workers" in docs/server.md, and
+  // tell in docs/upgrading.md that a Worker from before needs a route for it.
+  it('routes /auth/* and each /.well-known file madAuth serves, and leaves the others to the app', async () => {
+    const { routes } = unstable_readConfig({ config: fileURLToPath(new URL('../../../../deploy/cloudflare/wrangler.jsonc', import.meta.url)) });
+    const app = createApp(await loadConfig(settings, { store: createSqliteAdapter(':memory:') }));
+    const wellKnown = app.routes.map((route) => route.path).filter((path) => path.startsWith('/.well-known'));
+
+    expect(wellKnown).toContain('/.well-known/jwks.json');
+    expect(routes?.map((route) => (typeof route === 'string' ? route : route.pattern)).sort()).toEqual(
+      ['/auth/*', ...new Set(wellKnown)].map((path) => `example.com${path}`).sort(),
+    );
   });
 });
