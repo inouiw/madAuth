@@ -395,7 +395,9 @@ madAuth does not send e-mails itself: it hands each one to your [webhook](#webho
 
 Ready-made receivers are in the [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks) repository:
 - [`dev-receiver`](https://github.com/inouiw/madAuth-webhooks/tree/main/dev-receiver) prints the e-mails in the terminal, for development.
-- [`aws-ses-mailer`](https://github.com/inouiw/madAuth-webhooks/tree/main/aws-ses-mailer) sends them with Amazon SES from an AWS Lambda function, with a step-by-step AWS setup.
+- [`aws-ses-mailer`](https://github.com/inouiw/madAuth-webhooks/tree/main/aws-ses-mailer) sends them with Amazon SES from an AWS Lambda function, with a step-by-step AWS setup. It sends the [SMS codes](#sms-codes) with Amazon SNS too.
+- [`sendgrid-postmark-mailer`](https://github.com/inouiw/madAuth-webhooks/tree/main/sendgrid-postmark-mailer) sends them with SendGrid or Postmark, as a small Node.js server.
+- [`twilio-sms`](https://github.com/inouiw/madAuth-webhooks/tree/main/twilio-sms) sends the SMS codes with Twilio, as a small Node.js server in front of the receiver that sends the e-mails: it passes every other call on to that one.
 
 Brute-force protection is per account. Limit requests per IP address in your reverse proxy, load balancer or WAF as well. See [Password security](password-security.md) for all rules.
 
