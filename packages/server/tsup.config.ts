@@ -33,6 +33,7 @@ export default defineConfig([
       sqlite: 'src/store/sqlite.ts',
       dynamodb: 'src/store/dynamodb.ts',
       postgres: 'src/store/postgres.ts',
+      mysql: 'src/store/mysql.ts',
       'aws-kms': 'src/kms.ts',
       testing: 'src/testing.ts',
       webhook: 'src/webhook.ts',
@@ -50,6 +51,7 @@ export default defineConfig([
         'src/store/sqlite.ts',
         'src/store/dynamodb.ts',
         'src/store/postgres.ts',
+        'src/store/mysql.ts',
         'src/kms.ts',
         'src/testing.ts',
         'src/webhook.ts',
@@ -60,8 +62,8 @@ export default defineConfig([
     },
     clean: true,
   },
-  // Docker: the image has no node_modules, so pg for DATABASE_URL=postgres:// and the AWS SDKs for DATABASE_URL=dynamodb:,
-  // aws-kms and WEBHOOK_AUTH=aws-iam are bundled as well. The Lambda and Azure bundles contain pg too.
+  // Docker: the image has no node_modules, so pg for DATABASE_URL=postgres://, mysql2 for mysql:// and the AWS SDKs for dynamodb:,
+  // aws-kms and WEBHOOK_AUTH=aws-iam are bundled as well. The Lambda and Azure bundles contain pg and mysql2 too.
   standalone({ main: 'src/main.ts' }, []),
   // AWS Lambda: its Node.js runtimes contain the AWS SDK (@aws-sdk/*). The signer of WEBHOOK_AUTH=aws-iam is bundled:
   // the runtime has it only as a dependency of the SDK, which may change.

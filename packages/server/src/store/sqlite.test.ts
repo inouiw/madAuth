@@ -122,12 +122,13 @@ describe('createTablesSql', () => {
       const sql = createTablesSql(dialect);
       for (const [model, { fields }] of Object.entries(madauthSchema.models)) {
         expect(sql).toContain(`CREATE TABLE ${tableName(model)} (`);
-        for (const field of Object.keys(fields)) expect(sql).toContain(`  ${columnName(field)} `);
+        // Quoted for MySQL, where `key` is a reserved word.
+        for (const field of Object.keys(fields)) expect(sql).toContain(dialect === 'mysql' ? `  \`${columnName(field)}\` ` : `  ${columnName(field)} `);
       }
-      expect(sql).toMatch(/email_normalized \S+ NOT NULL UNIQUE/);
-      expect(sql).toContain('CREATE INDEX madauth_account_user_id ON madauth_account (user_id);');
+      expect(sql).toMatch(/email_normalized`? \S+ NOT NULL UNIQUE/);
+      expect(sql).toMatch(/CREATE INDEX madauth_account_user_id ON madauth_account \(`?user_id`?\);/);
     }
-    expect(createTablesSql('mysql')).toContain('email_normalized VARCHAR(255) NOT NULL UNIQUE');
+    expect(createTablesSql('mysql')).toContain('`email_normalized` VARCHAR(512) NOT NULL UNIQUE');
     expect(createTablesSql('postgres')).toContain('email_verified BOOLEAN NOT NULL');
   });
 
@@ -183,15 +184,15 @@ describe('createTablesSql', () => {
     // Version 7 added when a sign-up was complete, and which account is the user's one sign-in method: a
     // unique index, since SQLite can't add a UNIQUE column, and on a fixed-length string for MySQL.
     expect(upgradeTablesSql('postgres', 6)).toBe(V7);
-    expect(upgradeTablesSql('mysql', 6).split('\n')[1]).toBe('ALTER TABLE madauth_account ADD COLUMN primary_user_id VARCHAR(255);');
+    expect(upgradeTablesSql('mysql', 6).split('\n')[1]).toBe('ALTER TABLE madauth_account ADD COLUMN primary_user_id VARCHAR(512);');
     // Version 8 added passkeys: their name, credential id, counter, transports and last use.
     expect(upgradeTablesSql('postgres', 7)).toBe(V8);
     // Version 9 added the method a pending sign-up confirms its address for.
     expect(upgradeTablesSql('postgres', 8)).toBe(V9);
-    expect(upgradeTablesSql('mysql', 8).split('\n')[0]).toBe('ALTER TABLE madauth_user ADD COLUMN sign_up_method TEXT;');
+    expect(upgradeTablesSql('mysql', 8).split('\n')[0]).toBe('ALTER TABLE madauth_user ADD COLUMN sign_up_method MEDIUMTEXT;');
     // Version 10 added API keys.
     expect(upgradeTablesSql('postgres', 9)).toBe(V10);
-    expect(upgradeTablesSql('mysql', 9).split('\n')[1]).toBe('  id VARCHAR(255) PRIMARY KEY,');
+    expect(upgradeTablesSql('mysql', 9).split('\n')[1]).toBe('  `id` VARCHAR(512) PRIMARY KEY,');
     // Version 11 added the second factor a user wants to be asked for first.
     expect(upgradeTablesSql('postgres', 10)).toBe(V11);
     // Version 12 added the OpenID Connect clients, authorization codes and refresh tokens.

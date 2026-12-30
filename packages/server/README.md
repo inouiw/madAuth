@@ -1,6 +1,6 @@
 # @madauth/server
 
-The server of [madAuth](https://github.com/inouiw/madAuth), a self-hostable alternative to Cognito / Auth0: Google, GitHub, Microsoft, Apple, Facebook, X, OpenID Connect providers (GitLab, LinkedIn, Slack, …), e-mail & password, e-mail link, passkeys, the authenticator app (TOTP) and SMS codes, with madAuth sessions; it is also an OpenID Connect provider for other applications. Users are stored in SQLite, Postgres, DynamoDB or a database of your own, and its keys can stay in AWS KMS. It runs with Node, in Docker, on AWS Lambda, on Azure Functions or inside your own Node server.
+The server of [madAuth](https://github.com/inouiw/madAuth), a self-hostable alternative to Cognito / Auth0: Google, GitHub, Microsoft, Apple, Facebook, X, OpenID Connect providers (GitLab, LinkedIn, Slack, …), e-mail & password, e-mail link, passkeys, the authenticator app (TOTP) and SMS codes, with madAuth sessions; it is also an OpenID Connect provider for other applications. Users are stored in SQLite, Postgres, MySQL, MariaDB, DynamoDB or a database of your own, and its keys can stay in AWS KMS. It runs with Node, in Docker, on AWS Lambda, on Azure Functions or inside your own Node server.
 
 The browser side is [`@madauth/web`](https://www.npmjs.com/package/@madauth/web).
 
@@ -48,6 +48,7 @@ The package also contains self-contained bundles for AWS Lambda (`dist/standalon
 | `@madauth/server/sqlite` | the SQLite store |
 | `@madauth/server/dynamodb` | the Amazon DynamoDB store |
 | `@madauth/server/postgres` | the Postgres store |
+| `@madauth/server/mysql` | the MySQL and MariaDB store |
 | `@madauth/server/node`, `/lambda`, `/azure` | hosting entry points |
 | `@madauth/server/testing` | a contract test suite for custom store adapters |
 

@@ -314,15 +314,16 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
     throw new ConfigError(`DATABASE_MIGRATE must be true or false but is "${migrateValue}".`);
   }
   // Ignored, it would let an operator believe madAuth leaves the tables alone.
-  if (migrateValue && (overrides.store || !/^postgres(ql)?:\/\//.test(read('DATABASE_URL') ?? ''))) {
-    throw new ConfigError('DATABASE_MIGRATE is only for DATABASE_URL=postgres://: remove it. See "Postgres" in docs/server.md.');
+  const migrates = (url: string) => POSTGRES_URL.test(url) || MYSQL_URL.test(url);
+  if (migrateValue && (overrides.store || !migrates(read('DATABASE_URL') ?? ''))) {
+    throw new ConfigError('DATABASE_MIGRATE is only for DATABASE_URL=postgres:// and mysql://: remove it. See "Postgres" and "MySQL and MariaDB" in docs/server.md.');
   }
   const store = overrides.store ?? (await storeFromDatabaseUrl(read('DATABASE_URL'), { migrate: migrate === 'true' }));
   if (!store) {
     throw new ConfigError(
       'DATABASE_URL is not set. madAuth stores every user, whichever way they sign in: set e.g. ' +
-        'DATABASE_URL=sqlite:./madauth.db, DATABASE_URL=postgres://<user>:<password>@<host>/<database> or ' +
-        'DATABASE_URL=dynamodb:<table>. See docs/server.md.',
+        'DATABASE_URL=sqlite:./madauth.db, DATABASE_URL=postgres://<user>:<password>@<host>/<database>, ' +
+        'DATABASE_URL=mysql://<user>:<password>@<host>/<database> or DATABASE_URL=dynamodb:<table>. See docs/server.md.',
     );
   }
 
@@ -346,18 +347,23 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
   };
 }
 
+const POSTGRES_URL = /^postgres(ql)?:\/\//;
+const MYSQL_URL = /^(mysql|mariadb):\/\//;
+
 /**
- * `DATABASE_URL=sqlite:<path>`, `postgres://…` or `dynamodb:<table>` creates the built-in adapter, just as
+ * `DATABASE_URL=sqlite:<path>`, `postgres://…`, `mysql://…` or `dynamodb:<table>` creates the built-in adapter, just as
  * passing it as `store` would.
  */
 async function storeFromDatabaseUrl(url: string | undefined, options: { migrate: boolean }): Promise<StoreAdapter | undefined> {
   if (!url) return undefined;
   if (url.startsWith('dynamodb:')) return dynamoDbStore(url.slice('dynamodb:'.length));
-  if (/^postgres(ql)?:\/\//.test(url)) return postgresStore(url, options);
+  if (POSTGRES_URL.test(url)) return postgresStore(url, options);
+  if (MYSQL_URL.test(url)) return mysqlStore(url, options);
   if (!url.startsWith('sqlite:')) {
     throw new ConfigError(
       `DATABASE_URL must start with "sqlite:" (e.g. sqlite:/data/madauth.db), "postgres://" or "postgresql://" ` +
-        `(e.g. postgres://madauth:<password>@db:5432/madauth) or "dynamodb:" (e.g. dynamodb:madauth) but is ` +
+        `(e.g. postgres://madauth:<password>@db:5432/madauth), "mysql://" or "mariadb://" ` +
+        `(e.g. mysql://madauth:<password>@db:3306/madauth) or "dynamodb:" (e.g. dynamodb:madauth) but is ` +
         `"${redactUrl(url)}". For other databases, pass your own store adapter (see "Custom store adapter" in docs/server.md).`,
     );
   }
@@ -371,9 +377,17 @@ async function storeFromDatabaseUrl(url: string | undefined, options: { migrate:
   }
 }
 
-/** The URL without its user name and password, for error messages. */
-function redactUrl(url: string): string {
-  return url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1');
+/**
+ * The database URL for messages: scheme, host and path only. The drivers take a password as a query parameter too.
+ * An `@` after the host, or a URL that can't be parsed, means a password with special characters that were not
+ * encoded: any part of it could be the password then, so only the scheme is left.
+ */
+export function redactUrl(url: string): string {
+  const [, scheme, rest] = /^([a-z][\w+.-]*:(?:\/\/)?)(.*)$/is.exec(url) ?? [, '', url];
+  const hidden = `${scheme}…`;
+  if (!scheme.endsWith('//')) return /[@?#]/.test(rest) ? hidden : url;
+  const { host, pathname, search, hash } = URL.canParse(url) ? new URL(url) : { host: '', pathname: '', search: '', hash: '' };
+  return host && !/@/.test(pathname + search + hash) ? `${scheme}${host}${pathname}` : hidden;
 }
 
 async function postgresStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter> {
@@ -387,6 +401,21 @@ async function postgresStore(url: string, options: { migrate: boolean }): Promis
   if (opened instanceof Error) {
     // Unreachable, or tables madAuth can't use. The driver's messages name the host, never the password.
     throw new ConfigError(`DATABASE_URL: could not use "${redactUrl(url)}": ${opened.message}`);
+  }
+  return opened;
+}
+
+async function mysqlStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter> {
+  const mysql = await import('mysql2/promise').catch((e: unknown) => e as Error);
+  if (mysql instanceof Error) {
+    throw new ConfigError(`DATABASE_URL=mysql:// needs the mysql2 package. Install it next to madAuth: npm install mysql2 (${mysql.message})`);
+  }
+  const { openMysqlAdapter } = await import('./store/mysql.js');
+  const opened = await openMysqlAdapter(url, options).catch((e: unknown) => e as NodeJS.ErrnoException);
+  if (opened instanceof Error) {
+    // Unreachable, or tables madAuth can't use. The driver's messages name the user and the host, never the password;
+    // for a host with several addresses, e.g. localhost, it has only a code.
+    throw new ConfigError(`DATABASE_URL: could not use "${redactUrl(url)}": ${opened.message || opened.code}`);
   }
   return opened;
 }

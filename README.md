@@ -8,7 +8,7 @@ A self-hostable alternative to Cognito / Auth0: run the madAuth server in your o
 
 - **Small in the browser.** The sign-in dialog with every sign-in method adds about 64 kB (gzipped) to your app, Lit included. With your own login screen, `@madauth/web/client` is about 23 kB. The password-strength check loads only on a screen that asks for a new password.
 - **Any framework.** The dialog is a standard web component: plain HTML, React, Angular, Vue, Svelte and Capacitor apps.
-- **Your infrastructure.** Node, Docker, AWS Lambda or Azure Functions; SQLite, Postgres, DynamoDB or a store of your own. The AWS Lambda bundle is one file of under 2 MB, without `node_modules`. See [the table below](#runs-on-your-infrastructure).
+- **Your infrastructure.** Node, Docker, AWS Lambda or Azure Functions; SQLite, Postgres, MySQL, MariaDB, DynamoDB or a store of your own. The AWS Lambda bundle is one file of under 4 MB, without `node_modules`. See [the table below](#runs-on-your-infrastructure).
 - **Keys outside the process.** On AWS, madAuth's signing, hashing and encryption keys can stay in AWS KMS and never leave it: someone who breaks into the server can't take them away. The AWS template creates and rotates them. See [Key service](docs/server.md#key-service).
 - **Secure by default.** Failed sign-ins are slowed down per account, answers don't reveal which addresses have an account, and sensitive changes (a new sign-in method, a new address, removing the second factor, deleting the account) need a sign-in within the last two minutes. Webhooks are signed with an Ed25519 key that receivers check with its public key alone (or, on AWS, with IAM), so no secret is shared. The container runs as an unprivileged user, and the `docker-compose.yml` adds a read-only file system and no Linux capabilities. See [Password security](docs/password-security.md) and [Hardening](docs/server.md#hardening).
 - **MIT licensed.**
@@ -49,9 +49,10 @@ Other applications (Grafana, Nextcloud, internal tools, native and command-line 
 | | Deployment templates for Azure and Google Cloud | open ([#101](https://github.com/inouiw/madAuth/issues/101)) |
 | Database | SQLite | available |
 | | Postgres | available |
+| | MySQL and MariaDB | available |
 | | Amazon DynamoDB | available |
 | | Your own database, with a [custom store adapter](docs/server.md#custom-store-adapter) | available |
-| | MySQL / MariaDB, MongoDB, Azure Cosmos DB, Google Firestore (built in) | open ([#102](https://github.com/inouiw/madAuth/issues/102)) |
+| | MongoDB, Azure Cosmos DB, Google Firestore (built in) | open ([#102](https://github.com/inouiw/madAuth/issues/102)) |
 | Keys | In the server's memory, from `MADAUTH_SIGNING_KEY` | available |
 | | AWS KMS | available |
 | | A key service of your own, passed to `createApp` | available |
@@ -131,7 +132,7 @@ signInButton.onclick = () => Madauth.showSignInDialog();
 See [Running the madAuth server](docs/server.md) for:
 - the configuration
 - Google Cloud Console setup, and GitHub OAuth App setup
-- the database (SQLite, Postgres or Amazon DynamoDB) that stores every user, and webhooks for sending e-mails (with ready-made receivers in [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks), e.g. for Amazon SES), checking sign-ups and receiving events
+- the database (SQLite, Postgres, MySQL, MariaDB or Amazon DynamoDB) that stores every user, and webhooks for sending e-mails (with ready-made receivers in [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks), e.g. for Amazon SES), checking sign-ups and receiving events
 - Node, Docker, AWS Lambda and Azure Functions
 - storing users in your own database (custom store adapter)
 - verifying the session in your own backend

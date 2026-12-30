@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface, type Interface } from 'node:readline';
 import { parseArgs, parseEnv } from 'node:util';
 import { aliasPrefix, deploymentOf, kmsFromSdk, type Kms } from './aws-kms.js';
-import { loadConfig, unquote } from './config.js';
+import { loadConfig, redactUrl, unquote } from './config.js';
 import { rotateKmsKeys, serverKmsPolicy, setUpKmsKeys } from './kms-rotation.js';
 import { generateSigningKey, generateWebhookKey } from './keys.js';
 import { isValidEmail, normalizeEmail } from './password.js';
@@ -45,8 +45,8 @@ Commands:
                                template's rotator does). A key gets a successor once a year.
   schema [--dialect <name>] [--from <version>]
                                Print the SQL that creates madAuth's tables, for a custom store adapter or
-                               for DATABASE_URL=postgres:// with DATABASE_MIGRATE=false. Dialects: postgres
-                               (default), mysql, sqlite. With --from, print only the changes since that
+                               for DATABASE_URL=postgres:// or mysql:// with DATABASE_MIGRATE=false. Dialects:
+                               postgres (default), mysql (also for MariaDB), sqlite. With --from, print only the changes since that
                                schema version, to upgrade existing tables.
 
 Options:
@@ -341,8 +341,8 @@ async function init(options: CliOptions, io: CliIo): Promise<CliResult> {
   }
   // Every user is stored, whichever way they sign in.
   const database = await answer(options.database, 'Database for the users', 'sqlite:./madauth.db');
-  if (!/^((sqlite|dynamodb):.|postgres(ql)?:\/\/.)/.test(database)) {
-    return fail(`The database must be sqlite:<path>, postgres://<user>:<password>@<host>/<database> or dynamodb:<table> but is "${database}".`);
+  if (!/^((sqlite|dynamodb):.|(postgres(ql)?|mysql|mariadb):\/\/.)/.test(database)) {
+    return fail(`The database must be sqlite:<path>, postgres://<user>:<password>@<host>/<database>, mysql://<user>:<password>@<host>/<database> or dynamodb:<table> but is "${redactUrl(database)}".`);
   }
   const webhookUrl = webhook
     ? await answer(options['webhook-url'], `Webhook URL, where madAuth hands over its ${emails ? (sms ? 'e-mails and SMS' : 'e-mails') : 'SMS'}`, 'http://localhost:8790/webhook')

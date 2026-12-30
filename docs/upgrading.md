@@ -1,5 +1,12 @@
 # Upgrading
 
+## To 0.7.17
+
+- **New: MySQL and MariaDB are built in.** `DATABASE_URL=mysql://<user>:<password>@<host>:3306/<database>` (or `mariadb://…`) stores the users in MySQL 8.0.17 or MariaDB 10.2, or newer; madAuth creates and upgrades its tables at start, under a lock, so several instances can start at once. `DATABASE_MIGRATE=false` turns that off. The Docker image and the bundles contain the driver; with madAuth from npm, install `mysql2`. See [MySQL and MariaDB](server.md#mysql-and-mariadb).
+- **The SQL of `schema --dialect mysql` changed.** It did not run before (`key`, a reserved word, was not quoted). Now it does, and the tables compare text exactly (case, accents, trailing spaces), as madAuth needs; indexed text has up to 512 characters instead of 255, other text up to 16 MB instead of 64 KB. A custom adapter keeps working with the tables you made from it, but compare them with the new output: with MySQL's default collation, two addresses that differ only in an accent are the same user. To switch to the built-in adapter, record the schema version first (the error at start says how); it then checks the tables, and its error has the SQL that corrects them.
+- **A custom MySQL adapter should not use `INSERT IGNORE` or `UPDATE IGNORE`**, as these docs suggested for `update`: they also cut off values that are too long. Run a plain statement and take the duplicate-key error (1062) as the answer 0 or false.
+- **Fixed: an app that bundles `@madauth/server` with esbuild** no longer needs `pg` installed when it uses another database.
+
 ## To 0.7.14
 
 - **New: users change their address.** A signed-in user asks for a new address (within two minutes of signing in); a link and a 6-digit code go to it, and either one changes it. The former address gets a notice, the webhook `user.email_changed`. madAuth's dialog shows the address in "Sign-in methods" with "Change"; a custom screen uses `Madauth.email.change` and `confirmChange`, and the link's page gets `emailChanged` in the result of `Madauth.initialize`. An existing server has it off until you add `email.send_email_change` and `email.send_email_changed` to `WEBHOOK_EVENTS` and your receiver sends them (the dev receiver and the SES mailer in madAuth-webhooks do from their next version); an older receiver would refuse the unknown type and every change would fail with `503`. `npx @madauth/server init` now lists both with every e-mail method, so a new server has it from the start. See [Changing the address](sign-in-methods.md#changing-the-address).
@@ -8,7 +15,7 @@
 - **A session shows the address the user has now,** read at each check, instead of the one it started with.
 - **New error codes** in `@madauth/web`: `email_taken` and `same_email`. `ServerConfig.email` has `change`. New texts `changeEmail`, and `methodsView.address` and `changeAddressLabel`.
 - **Schema version 19:** `verification.email`. SQLite and Postgres upgrade themselves, DynamoDB needs nothing; for your own SQL tables run `npx @madauth/server schema --dialect <yours> --from 18` and apply it before you deploy. Once Postgres was upgraded, an older madAuth refuses the database, so a rollback needs the schema rolled back too.
-- **A custom store adapter's `update` must allow a unique field to change**, answering 0 when another record has the new value (e.g. `UPDATE IGNORE` in MySQL). Run the adapter tests (`storeAdapterContract`) to check. See [Custom store adapter](server.md#custom-store-adapter).
+- **A custom store adapter's `update` must allow a unique field to change**, answering 0 when another record has the new value (in MySQL, for the duplicate-key error 1062). Run the adapter tests (`storeAdapterContract`) to check. See [Custom store adapter](server.md#custom-store-adapter).
 
 ## To 0.7.12
 

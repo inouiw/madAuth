@@ -4,7 +4,7 @@
 
 To set it up on your machine step by step, see [Getting started](getting-started.md).
 
-Every user is stored, whichever way they sign in, through a [store adapter](#custom-store-adapter): SQLite, [Postgres](#postgres) and [Amazon DynamoDB](#dynamodb) are built in, and other databases need a small adapter of your own. A user has one id (`usr_…`) and one e-mail address, and one account per sign-in method they have: the password, the Google account (known by Google's stable `sub`), the GitHub account (known by GitHub's user id), the authenticator app, the e-mail link, and the phone number for SMS codes. A method signs in only users who have it: a Google or GitHub sign-in with the address of a user who signs in with a password (and perhaps the authenticator app) is refused (`403 other_method`; after a redirect flow, `madauth_error=other_method`), since whoever controls that account must not get past them. The one exception is a sign-up nobody finished (its e-mail link was never used, or the app was never set up): a Google or GitHub sign-in with its address takes that user over and drops the unproven password. "Forgot password?" only resets a password that exists: a user who signs in with Google or GitHub alone gets an e-mail that says how they sign in instead (`email.send_password_reset_no_password`), and the answer is the same as for any address.
+Every user is stored, whichever way they sign in, through a [store adapter](#custom-store-adapter): SQLite, [Postgres](#postgres), [MySQL and MariaDB](#mysql-and-mariadb) and [Amazon DynamoDB](#dynamodb) are built in, and other databases need a small adapter of your own. A user has one id (`usr_…`) and one e-mail address, and one account per sign-in method they have: the password, the Google account (known by Google's stable `sub`), the GitHub account (known by GitHub's user id), the authenticator app, the e-mail link, and the phone number for SMS codes. A method signs in only users who have it: a Google or GitHub sign-in with the address of a user who signs in with a password (and perhaps the authenticator app) is refused (`403 other_method`; after a redirect flow, `madauth_error=other_method`), since whoever controls that account must not get past them. The one exception is a sign-up nobody finished (its e-mail link was never used, or the app was never set up): a Google or GitHub sign-in with its address takes that user over and drops the unproven password. "Forgot password?" only resets a password that exists: a user who signs in with Google or GitHub alone gets an e-mail that says how they sign in instead (`email.send_password_reset_no_password`), and the answer is the same as for any address.
 
 ## How it works
 
@@ -32,8 +32,8 @@ All settings are environment variables. `npx @madauth/server init` asks for the 
 | `MADAUTH_SIGNING_KEY` | with `local` | Private ES256 key (JWK JSON) that signs the sessions; the keys that hash the codes and encrypt the stored secrets are derived from it. Or a set of keys, the newest first, to [rotate](#rotating-the-signing-key) it: `{"keys":[<new>,<old>]}`; an RS256 key in the set signs the ID tokens of the OpenID Connect clients that need it (see [RS256 ID tokens](#rs256-id-tokens)), an Ed25519 key the webhook calls (see [Webhook signing key](#webhook-signing-key)). Use the same value on every instance and keep it secret. |
 | `ALLOWED_ORIGINS` | yes | Comma-separated origins of your apps, e.g. `https://app.example.com`. Only these may call the server or be redirected back to. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | From madAuth before 0.7: imported once into the [providers](#providers) in the store when it has none of that kind, and ignored when it has one; either way the log says to remove them. Google and GitHub are providers now, which admins manage. |
-| `DATABASE_URL` | yes | Where the users are stored: `sqlite:<path>`, e.g. `sqlite:/data/madauth.db`, `postgres://<user>:<password>@<host>:5432/<database>` or `postgresql://…` (see [Postgres](#postgres)), or `dynamodb:<table>` (see [DynamoDB](#dynamodb)). For other databases pass your own [store adapter](#custom-store-adapter) instead. |
-| `DATABASE_MIGRATE` | no | With a Postgres `DATABASE_URL`: `true` (default) creates and upgrades madAuth's tables at start, `false` only checks that they are up to date, for a database user that may not change tables. See [Postgres](#postgres). |
+| `DATABASE_URL` | yes | Where the users are stored: `sqlite:<path>`, e.g. `sqlite:/data/madauth.db`, `postgres://<user>:<password>@<host>:5432/<database>` or `postgresql://…` (see [Postgres](#postgres)), `mysql://<user>:<password>@<host>:3306/<database>` or `mariadb://…` (see [MySQL and MariaDB](#mysql-and-mariadb)), or `dynamodb:<table>` (see [DynamoDB](#dynamodb)). For other databases pass your own [store adapter](#custom-store-adapter) instead. |
+| `DATABASE_MIGRATE` | no | With a Postgres, MySQL or MariaDB `DATABASE_URL`: `true` (default) creates and upgrades madAuth's tables at start, `false` only checks that they are up to date, for a database user that may not change tables. See [Postgres](#postgres) and [MySQL and MariaDB](#mysql-and-mariadb). |
 | `INITIAL_ADMIN_EMAIL` | no | Who signs in with this address gets the role `admin`, once the address is proven: confirmed by e-mail, or verified by Google or GitHub. Once per value; see [The first admin](#the-first-admin). |
 | `WEBHOOK_URL` | for the e-mail methods | Your [webhook](#webhooks) receiver, which sends the e-mails and can check sign-ups and receive events. Must be https, except `localhost`, `127.0.0.1` and `host.docker.internal`. |
 | `WEBHOOK_SECRET` | with `WEBHOOK_URL`, when the key service has no [webhook signing key](#webhook-signing-key) and `WEBHOOK_AUTH` isn't set | A secret shared with the receiver, which signs every webhook call too (`v1`), next to the webhook key's signature (`v1a`): for receivers that check the secret. Run `npx @madauth/server generate-webhook-secret`; your receiver needs the same one. See [Signatures](#signatures). |
@@ -389,7 +389,7 @@ Slack sign-in is the preset `slack` of the OpenID Connect providers: "Sign in wi
 
 ## E-mail & password sign-in
 
-Set `WEBHOOK_URL`, a [webhook signing key](#webhook-signing-key) or `WEBHOOK_SECRET` (or `WEBHOOK_AUTH`, see [AWS IAM](#aws-iam)) and `WEBHOOK_EVENTS` with `email.send_verification` and `email.send_password_reset` among the events: e-mail & password sign-in is on exactly when your webhook sends those e-mails. The users are in `DATABASE_URL`: with `sqlite:<path>` in that SQLite file (with Docker, keep it on a volume; the `docker-compose.yml` does this), with `postgres://…` in a [Postgres database](#postgres), with `dynamodb:<table>` in a [DynamoDB table](#dynamodb).
+Set `WEBHOOK_URL`, a [webhook signing key](#webhook-signing-key) or `WEBHOOK_SECRET` (or `WEBHOOK_AUTH`, see [AWS IAM](#aws-iam)) and `WEBHOOK_EVENTS` with `email.send_verification` and `email.send_password_reset` among the events: e-mail & password sign-in is on exactly when your webhook sends those e-mails. The users are in `DATABASE_URL`: with `sqlite:<path>` in that SQLite file (with Docker, keep it on a volume; the `docker-compose.yml` does this), with `postgres://…` in a [Postgres database](#postgres), with `mysql://…` in a [MySQL or MariaDB database](#mysql-and-mariadb), with `dynamodb:<table>` in a [DynamoDB table](#dynamodb).
 
 madAuth does not send e-mails itself: it hands each one to your [webhook](#webhooks) receiver. There are three: the address confirmation, the password reset, and a note to the owner when someone tries to sign up with an address that already has an account. The confirmation and reset e-mails contain a link to the app page that asked for them (its origin must be in `ALLOWED_ORIGINS`) and a 6-digit code, for when the e-mail is read on another device.
 
@@ -467,6 +467,44 @@ await start({ store: await openPostgresAdapter(process.env.PG_URL!, { pool: { ma
 
 On Kubernetes, the image runs as the numeric user `1000`, so `runAsNonRoot` works, and it runs with `readOnlyRootFilesystem`: with Postgres, madAuth writes no files. Use `GET /health` for the readiness probe: it answers without asking the database, so a failover doesn't take every instance out of the Service at once. Every instance needs the same `MADAUTH_SIGNING_KEY` (or the same [AWS KMS](#aws-kms) keys).
 
+### MySQL and MariaDB
+
+Store the users in MySQL (8.0.17 or newer) or MariaDB (10.2 or newer) with `DATABASE_URL=mysql://<user>:<password>@<host>:3306/<database>`; `mariadb://` means the same. Tested with MySQL 8.4 and MariaDB 11. Write special characters of the user name and the password URL-encoded (`%40` for `@`). The madAuth Docker image and the Lambda and Azure bundles contain the driver; with madAuth from npm, install it next to it:
+
+```bash
+npm install mysql2
+```
+
+**The tables create themselves.** At start, madAuth creates its tables (`madauth_user`, `madauth_account`, …, see [Custom store adapter](#custom-store-adapter)) in an empty database and upgrades those of an older madAuth. The database itself must exist. The schema version the tables have is in the table `madauth_schema`. A named lock (`GET_LOCK`) makes instances that start at the same time take turns: one creates or upgrades the tables, the others wait (up to 10 minutes) and find them done. MySQL can't undo a change to a table, so a start that dies half-way leaves the change half done; the next start finishes it. The lock is one server's: with several servers that all take writes (Galera, Group Replication in multi-primary mode), start one instance of a new madAuth version first. A database that a newer madAuth has upgraded is refused, as is one that has madAuth's tables but no `madauth_schema` (the error says how to record their version). The database user needs `CREATE`, `ALTER`, `DROP` and `INDEX` on the database besides `SELECT`, `INSERT`, `UPDATE` and `DELETE`.
+
+**Text is compared exactly**, unlike with MySQL's defaults, where `é` equals `e`: madAuth's tables have the collation `utf8mb4_0900_bin` (MySQL) or `utf8mb4_nopad_bin` (MariaDB), whatever the database's default is. madAuth checks this at every start, and doesn't start with tables that were made by hand with another one; the error has the SQL that corrects them. A value that is too long for its column is an error, never cut off, whatever the server's `sql_mode` is.
+
+**Without the right to change tables**, set `DATABASE_MIGRATE=false`: madAuth then only checks that the tables are up to date and doesn't start if they are not, with the SQL to run in its message. Create them yourself with the SQL from `npx @madauth/server schema --dialect mysql` (the same for MariaDB), and before you deploy a newer madAuth run the changes since your version, `schema --dialect mysql --from <version>` (see [Schema versions](#schema-versions)); then record the version in `madauth_schema`.
+
+**TLS.** Add `ssl-mode` to the URL; it means what it means to MySQL's own programs. Without it, the connection is not encrypted.
+
+| `ssl-mode` | Encrypted | Checks the server's certificate |
+| --- | --- | --- |
+| `VERIFY_IDENTITY` (recommended) | yes | yes, and that it is for this host |
+| `VERIFY_CA` | yes | yes, but not the host |
+| `REQUIRED` | yes | no |
+| `DISABLED` | no | no |
+
+The two that check trust the CAs that Node.js knows; for another CA, e.g. Amazon RDS's or your own, mount its file in the container and add `ssl-ca=<path>`: `mysql://…/madauth?ssl-mode=VERIFY_IDENTITY&ssl-ca=/certs/ca.pem`. `PREFERRED` is refused, since the driver can't fall back.
+
+Without TLS, a MySQL 8 user (`caching_sha2_password`) can sign in only if you also add `allowPublicKeyRetrieval=true`: the driver then takes the key that protects the password from the server unchecked, so use it only on a network you trust. Without it the start may still work for as long as the server remembers the user, and fail after the server was restarted. MariaDB's users don't need it.
+
+**Connections.** Each instance keeps a pool of up to 10 connections; `connectionLimit=<n>` (1 or more) in the URL changes that. On AWS Lambda every function instance has its own pool, so many concurrent instances can use up the database's `max_connections`: use `connectionLimit=1`. RDS Proxy helps little here, since it [pins](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-pinning.html) a connection that uses prepared statements, as madAuth does. A connection that breaks, e.g. when the primary fails over, is dropped and replaced by a new one at the next query, and the log says so; one whose statement failed is replaced too, so an instance doesn't stay on a former primary that is read-only now. A request that was using the connection at that moment fails once with `500`. Nothing is sent again, since a write sent twice could count twice, e.g. a single-use code; the one exception is a statement that MySQL rolled back itself to end a deadlock. The database must be reachable at start: madAuth doesn't start without it, and your orchestrator starts it again.
+
+To create the adapter in your own entry file, e.g. with other settings of [`mysql2`'s pool](https://sidorares.github.io/node-mysql2/docs/examples/connections/create-pool):
+
+```ts
+import { start } from '@madauth/server/node';
+import { openMysqlAdapter } from '@madauth/server/mysql';
+
+await start({ store: await openMysqlAdapter(process.env.MYSQL_URL!, { pool: { connectionLimit: 5 } }) });
+```
+
 ## Hosting
 
 Ready-made deployment templates are in [`deploy/`](../deploy/README.md). On AWS, [`deploy/aws`](../deploy/aws/README.md) creates the Lambda function, the DynamoDB table and the secrets in the Parameter Store with one `cdk deploy`.
@@ -497,7 +535,7 @@ Run the published image (for `linux/amd64` and `linux/arm64`). Pin a version, e.
 docker run --rm -p 8787:8787 --env-file .env -v madauth-data:/data ghcr.io/inouiw/madauth-server
 ```
 
-The `madauth-data` volume keeps a SQLite database (`DATABASE_URL=sqlite:/data/madauth.db`) when the container is removed. With [Postgres](#postgres) the container needs no volume. In production, add the flags from [Hardening](#hardening).
+The `madauth-data` volume keeps a SQLite database (`DATABASE_URL=sqlite:/data/madauth.db`) when the container is removed. With [Postgres](#postgres), [MySQL or MariaDB](#mysql-and-mariadb) the container needs no volume. In production, add the flags from [Hardening](#hardening).
 
 To build the image yourself, run this from the repository root:
 
@@ -565,7 +603,7 @@ And a `package.json` that points to the bundle:
 
 Set the environment variables as application settings.
 
-For e-mail & password sign-in on Lambda or Azure, SQLite does not fit: their file system is not persistent. On Lambda, use [DynamoDB](#dynamodb): `DATABASE_URL=dynamodb:<table>` works with the bundle as it is. On Azure, use [Postgres](#postgres) (`DATABASE_URL=postgres://…`, in the bundle as well) or a [custom store adapter](#custom-store-adapter). Password hashing needs about 32 MB per sign-in; give a Lambda function at least 256 MB.
+For e-mail & password sign-in on Lambda or Azure, SQLite does not fit: their file system is not persistent. On Lambda, use [DynamoDB](#dynamodb): `DATABASE_URL=dynamodb:<table>` works with the bundle as it is. On Azure, use [Postgres](#postgres) (`DATABASE_URL=postgres://…`), [MySQL or MariaDB](#mysql-and-mariadb) (`DATABASE_URL=mysql://…`), both in the bundle as well, or a [custom store adapter](#custom-store-adapter). Password hashing needs about 32 MB per sign-in; give a Lambda function at least 256 MB.
 
 ### Your own Node server
 
@@ -583,7 +621,7 @@ Whoever can read the server's memory, or plant a file that it runs, gets what th
 
 In the container, the `docker-compose.yml` in `packages/server` sets these. The image already runs as the unprivileged `node` user, by its number (`1000:1000`, so Kubernetes' `runAsNonRoot` accepts it), with `--disable-sigusr1` (see below):
 
-- **`read_only: true`** (`--read-only`): the container's file system is read-only, so nobody can change the image's files, the server's code among them. Only the data volume, for the SQLite database and its WAL files (`-wal`, `-shm`), and `/tmp` stay writable. With Postgres, madAuth writes no files at all.
+- **`read_only: true`** (`--read-only`): the container's file system is read-only, so nobody can change the image's files, the server's code among them. Only the data volume, for the SQLite database and its WAL files (`-wal`, `-shm`), and `/tmp` stay writable. With Postgres, MySQL or MariaDB, madAuth writes no files at all.
 - **`tmpfs: [/tmp]`** (`--tmpfs /tmp`): temporary files go to memory, and are gone when the container stops.
 - **`cap_drop: [ALL]`** (`--cap-drop ALL`): no Linux capabilities, not even for a process that becomes root. The server needs none.
 - **`security_opt: [no-new-privileges:true]`** (`--security-opt no-new-privileges`): no process gains privileges through a setuid program such as `su`, so the `node` user stays unprivileged.
@@ -788,7 +826,7 @@ Ending all of them raises the user's session version as well, so more ends at on
 
 **An ended session stops at its next renewal**, so within `SESSION_TTL` (8 hours) at the latest: its record is gone, so the renewal fails, the cookies are cleared, and the web library sees nobody signed in. Until then its session token is valid, and your backends, which check it without asking madAuth, accept it; madAuth itself refuses it every change that takes a recent sign-in at once (`401 reauth_required`). A backend that needs it to stop sooner keeps its own list of ended sessions: the [`user.session_ended`](#webhooks) webhook names each ended session (`session.id`, the `sessionId` of the [verified user](#verifying-the-session-in-your-backend)), with `by` when an admin ended it, and the backend refuses those until `SESSION_TTL` after the event. This is madAuth's counterpart of OpenID Connect's back-channel logout.
 
-**Records go when a session ends**: when it is ended, at a sign-out (`POST /auth/logout`), when a new sign-in at the same browser replaces it, and with a password reset or change (the other sessions), a [reset of the sign-in](#resetting-a-users-sign-in) or the deletion of the user. Nothing is kept of an ended session. An expired session's record goes at the user's next sign-in, by [DynamoDB's TTL](#dynamodb), and in the SQL stores (SQLite, Postgres) at most once an hour with a sign-in. The IP address and the device are personal data: name them in your privacy policy.
+**Records go when a session ends**: when it is ended, at a sign-out (`POST /auth/logout`), when a new sign-in at the same browser replaces it, and with a password reset or change (the other sessions), a [reset of the sign-in](#resetting-a-users-sign-in) or the deletion of the user. Nothing is kept of an ended session. An expired session's record goes at the user's next sign-in, by [DynamoDB's TTL](#dynamodb), and in the SQL stores (SQLite, Postgres, MySQL, MariaDB) at most once an hour with a sign-in. The IP address and the device are personal data: name them in your privacy policy.
 
 **Sessions from before madAuth 0.7.5** have no record: their tokens have no `sid`. Their next renewal makes one (with the time and the methods of the sign-in, and the device of the renewal) and gives them a `sid`, so nobody is signed out by the upgrade. Until then they aren't listed and can't be ended one by one; ending all of a user's sessions (the user's "all others" or the admin's `'all'`) ends them, by the session version.
 
@@ -1027,7 +1065,7 @@ interface StoreAdapter {
 // Row: { field: string | number | boolean | null }. Where: every field equals the value (null: is empty).
 ```
 
-`update` may change a **unique** field (since schema version 19: a user's `email` when they [change their address](sign-in-methods.md#changing-the-address)): if another record has the new value, it changes nothing and answers 0, as for a `where` that matches nothing. A SQL table's unique index does this with `UPDATE OR IGNORE` (SQLite), `UPDATE IGNORE` (MySQL) or a `NOT EXISTS` check (Postgres, which also answers 0 for the unique violation of a race). Primary keys and indexed fields are never changed.
+`update` may change a **unique** field (since schema version 19: a user's `email` when they [change their address](sign-in-methods.md#changing-the-address)): if another record has the new value, it changes nothing and answers 0, as for a `where` that matches nothing. A SQL table's unique index does this with `UPDATE OR IGNORE` (SQLite), the duplicate-key error taken as 0 (MySQL; not `UPDATE IGNORE`, which also cuts off values that are too long) or a `NOT EXISTS` check (Postgres, which also answers 0 for the unique violation of a race). Primary keys and indexed fields are never changed.
 
 `scan` returns a model's records a page at a time, for admins only (it is how [searching users](#searching-users) reads them): at most `limit`, in an order of your choosing that stays the same, starting after the record whose id is `after`, which may have been deleted since. Fewer than `limit` means there are no more. Ordering by the primary key does all of this in SQL (`where id > $after order by id limit $limit`); the DynamoDB adapter scans the table, whose order is fixed, from the key of `after`.
 
@@ -1039,11 +1077,11 @@ The models and their fields are in `madauthSchema` (exported by `@madauth/server
 npx @madauth/server schema --dialect postgres
 ```
 
-`mysql` and `sqlite` work as well. The built-in SQLite and [Postgres](#postgres) adapters ([`sqlite.ts`](../packages/server/src/store/sqlite.ts), [`postgres.ts`](../packages/server/src/store/postgres.ts)) use only this public API, so they are complete examples, e.g. for MySQL. The DynamoDB adapter ([`dynamodb.ts`](../packages/server/src/store/dynamodb.ts)) is one for a database without SQL.
+`mysql` (also for MariaDB) and `sqlite` work as well. Strings must be compared exactly, with case, accents and trailing spaces; the MySQL output sets a collation that does. The built-in SQLite, [Postgres](#postgres) and [MySQL](#mysql-and-mariadb) adapters ([`sqlite.ts`](../packages/server/src/store/sqlite.ts), [`postgres.ts`](../packages/server/src/store/postgres.ts), [`mysql.ts`](../packages/server/src/store/mysql.ts)) use only this public API, so they are complete examples for other SQL databases. The DynamoDB adapter ([`dynamodb.ts`](../packages/server/src/store/dynamodb.ts)) is one for a database without SQL.
 
 ### Schema versions
 
-`madauthSchema.version` increases when a madAuth release adds a model or a field. The built-in SQLite and Postgres adapters upgrade their database by themselves. For your own SQL tables, print the changes since the version they were created for and run them before you deploy the new madAuth version:
+`madauthSchema.version` increases when a madAuth release adds a model or a field. The built-in SQLite, Postgres and MySQL adapters upgrade their database by themselves. For your own SQL tables, print the changes since the version they were created for and run them before you deploy the new madAuth version:
 
 ```bash
 npx @madauth/server schema --dialect postgres --from 1

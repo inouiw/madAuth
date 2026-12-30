@@ -209,5 +209,7 @@ describe('Postgres adapter', () => {
     expect(imports.sort()).toEqual(['./schema.js', './sql.js', 'pg']);
     // Only type imports from pg: the package is loaded when the adapter is opened.
     expect(source).toMatch(/import type \{[^}]*\} from 'pg'/);
+    // esbuild takes an import() without a catch as required, and an app that bundles madAuth may not have the package.
+    expect(source).toMatch(/await import\('pg'\)\.catch\(/);
   });
 });
