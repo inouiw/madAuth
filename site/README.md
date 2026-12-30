@@ -35,7 +35,7 @@ The text, in Markdown. Start with a paragraph; the title is the page's only h1, 
 
 The folder name ties the language versions together: each page names the others with `hreflang` links and a language select, and `sitemap.xml` lists them all. Every page also gets a link-preview image for social media and chat apps (`og.png` next to the page, 1200×630): a card with its title, the author and the date, drawn at build time by [`generator/og-image.ts`](generator/og-image.ts). Link other posts by their slug in the same language (`/posts/passkeys-erklaert/` from a German post).
 
-The landing page shows the three newest English posts, in place of its `<!-- latest-posts -->` comment. The site's icon is `public/favicon.svg`; the build draws `apple-touch-icon.png` and `icon-512.png` (the publisher logo in the structured data) from it.
+The landing page shows the three newest English posts, in place of its `<!-- latest-posts -->` comment. It also names Projectmatch, which runs madAuth in production: keep its list of sign-in methods in step with what projectmatch.io offers. Every page's footer links the legal notice, which is Projectmatch's (both sites have the same operator). The site's icon is `public/favicon.svg`; the build draws `apple-touch-icon.png` and `icon-512.png` (the publisher logo in the structured data) from it.
 
 `npm run build -w site` checks the files (missing or unknown fields, a title or description too long for search results, a slug used twice, a link to a `/posts/` page that doesn't exist) and fails with the list of problems. The generated pages are written to `posts/` (git-ignored): edit the Markdown, not them.
 
