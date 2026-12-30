@@ -265,6 +265,53 @@ describe('Vault not answering, and its tokens', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("VAULT_TOKEN can't be renewed and expires in 10 minutes"));
   });
 
+  it('VA7: takes nothing for an answer of Vault that is none, e.g. the page of a proxy', async () => {
+    at(START);
+    const vault = fakeVault();
+    vault.create(DEPLOYMENT, ALL, START - DAY);
+    vault.tokens.set('periodic', { ttl: 3600, renewable: true });
+    const keys = await keyServiceOf(vault, { token: 'periodic' });
+    const stored = await keys.encrypt('provider-secret', bytes('s'));
+    // An empty hash would equal that of every other code, and a secret stored as nothing would be lost.
+    for (const page of ['<html>Maintenance</html>', '{}', '{"data":{"hmac":"","ciphertext":null}}']) {
+      vault.intercept(() => new Response(page));
+      await expect(keys.mac(bytes('123456'))).rejects.toThrow(/not as Vault does|has no hmac/);
+      await expect(keys.encrypt('provider-secret', bytes('s'))).rejects.toThrow(/not as Vault does|has no ciphertext/);
+      await expect(keys.decrypt('provider-secret', stored)).rejects.toThrow(/not as Vault does|has no plaintext/);
+      await expect(token(keys)).rejects.toThrow(/not as Vault does|has no signature/);
+      await expect(keys.signWebhook!(bytes('x')).then((signed) => 'problem' in signed && Promise.reject(new Error(signed.problem)))).rejects.toThrow(/not as Vault does|has no signature/);
+    }
+    // Nor for a renewal: the next one is tried soon.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vault.intercept((request) => (request.path === 'auth/token/renew-self' ? new Response('{}') : undefined));
+    at(START + HOUR / 2);
+    await token(keys);
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('did not say for how long'));
+    vault.intercept(undefined);
+    at(START + HOUR / 2 + 60_000);
+    vault.requests.length = 0;
+    await token(keys);
+    expect(vault.requests.map((request) => request.path)).toContain('auth/token/renew-self');
+  });
+
+  it('VA8: a restart does not put the renewal off: a token with less than half of its period left is renewed at its next use', async () => {
+    const vault = fakeVault();
+    vault.create(DEPLOYMENT, ALL, START);
+    vault.tokens.set('periodic', { ttl: 1000, period: 3600, renewable: true });
+    await token(await keyServiceOf(vault, { token: 'periodic' }));
+    expect(vault.requests.filter((request) => request.path === 'auth/token/renew-self')).toHaveLength(1);
+  });
+
+  it('VA9: a token that no header can hold is refused without being shown', async () => {
+    const vault = fakeVault();
+    for (const auth of [{ token: 'hvs.SECRET\nline2' }, { tokenFile: '/vault/token' }]) {
+      const made = await make(vault, auth, async () => 'hvs.SECRET\nline2');
+      expect(made).toEqual({ problem: expect.stringMatching(/VAULT_TOKEN has a space|more than a token/) });
+      expect(JSON.stringify(made)).not.toContain('SECRET');
+    }
+    expect(vault.requests).toEqual([]);
+  });
+
   it('VA5: VAULT_TOKEN_FILE is read for every call, so a new token in it is used at once', async () => {
     const vault = fakeVault();
     vault.create(DEPLOYMENT, ALL, START);
@@ -293,7 +340,8 @@ describe('Vault not answering, and its tokens', () => {
     expect(logins()).toHaveLength(2);
     vault.tokens.delete('login-2');
     at(START + HOUR / 2 + 2 * 60_000);
-    await token(keys);
+    // Calls at the same time are refused together, and all go on with one new login.
+    await Promise.all([token(keys), token(keys), keys.mac(bytes('code'))]);
     expect(logins()).toHaveLength(3);
   });
 });

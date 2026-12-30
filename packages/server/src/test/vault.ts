@@ -48,7 +48,7 @@ export function fakeVault() {
   const keys = new Map<string, FakeKey>();
   const requests: FakeRequest[] = [];
   /** The tokens Vault takes, with their TTL in seconds. */
-  const tokens = new Map([['token-1', { ttl: 0, renewable: false }]]);
+  const tokens = new Map<string, { ttl: number; renewable: boolean; period?: number }>([['token-1', { ttl: 0, renewable: false }]]);
   /** What answers instead of the fake, for failures; undefined to let it answer. */
   let intercept: ((request: FakeRequest) => Response | Error | undefined) | undefined;
   let logins = 0;
@@ -121,7 +121,7 @@ export function fakeVault() {
     const token = tokens.get(request.headers.get('x-vault-token') ?? '');
     if (!token) return refuse(403, 'permission denied');
     if (request.path === 'auth/token/lookup-self') return answer(200, { data: token });
-    if (request.path === 'auth/token/renew-self') return answer(200, { auth: { lease_duration: token.ttl } });
+    if (request.path === 'auth/token/renew-self') return answer(200, { auth: { lease_duration: token.period ?? token.ttl } });
     const [, operation = '', name = ''] = /^transit\/(\w+)\/([\w-]+)$/.exec(request.path) ?? [];
     return operation ? transit(operation, name, request.body) : refuse(404, 'no handler for route');
   }) as typeof fetch;

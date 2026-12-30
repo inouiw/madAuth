@@ -51,31 +51,38 @@ const TRY_AGAIN_AFTER_MS = 250;
 /** How long to wait after a renewal failed, while the token is still valid. */
 const RENEW_AGAIN_MS = 60 * 1000;
 
-const parseBody = (text: string): VaultBody => {
+/** Vault's answer; null if it is none, e.g. a proxy's page. */
+const parseBody = (text: string): VaultBody | null => {
   try {
-    return (JSON.parse(text) ?? {}) as VaultBody;
+    const body: unknown = JSON.parse(text);
+    return body && typeof body === 'object' ? (body as VaultBody) : null;
   } catch {
-    // E.g. a proxy's error page.
-    return {};
+    return null;
   }
 };
 
-const seconds = (value: unknown): number => (typeof value === 'number' ? value : 0);
+/** What a header can hold: `fetch` would refuse another token with an error that quotes it. */
+const HEADER_VALUE = /^[\x21-\x7e]+$/;
 
 /** A token, and when to renew it: never, if Vault gave it no end. */
 interface VaultToken {
   token: string;
-  ttlMs: number;
+  /** How long it lives after a renewal. */
+  fullMs: number;
   since: number;
   renewAt: number;
   expiresAt: number;
 }
 
-const tokenFor = (token: string, ttlSeconds: number, renewable = true): VaultToken => {
+/**
+ * A token that lives `leftSeconds` more (0: without an end) of the `fullSeconds` a renewal gives it. It is renewed when
+ * half of those are left, however long this instance has had it: else each restart would put the renewal off.
+ */
+const tokenFor = (token: string, leftSeconds: number, { fullSeconds = leftSeconds, renewable = true } = {}): VaultToken => {
   const now = Date.now();
-  const ttlMs = ttlSeconds * 1000;
-  const endless = ttlSeconds === 0;
-  return { token, ttlMs, since: now, renewAt: endless || !renewable ? Infinity : now + ttlMs / 2, expiresAt: endless ? Infinity : now + ttlMs };
+  const expiresAt = leftSeconds === 0 ? Infinity : now + leftSeconds * 1000;
+  const fullMs = fullSeconds * 1000;
+  return { token, fullMs, since: now, renewAt: renewable ? expiresAt - fullMs / 2 : Infinity, expiresAt };
 };
 
 export function createVault({ address, namespace, auth }: VaultSettings, io: VaultIo): Vault {
@@ -103,11 +110,12 @@ export function createVault({ address, namespace, auth }: VaultSettings, io: Vau
       return { problem: timedOut ? `${address} did not answer within ${TIMEOUT_MS / 1000} seconds` : `${address} could not be reached (${cause ?? answer.message})`, again: !timedOut };
     }
     const { status, text } = answer;
-    if (status >= 200 && status < 300) return { body: parseBody(text) };
+    const body = parseBody(text);
+    if (status >= 200 && status < 300) return body ? { body } : { status, problem: `${address} answered ${status} for ${path}, but not as Vault does: is something else in front of it?` };
     if (status >= 300 && status < 400) {
       return { status, problem: `${address} redirects, probably to the active node, which madAuth does not follow: use the address of the active node or of a load balancer in front of it` };
     }
-    const why = (parseBody(text).errors ?? []).join('; ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const why = (body?.errors ?? []).join('; ').replace(/\s+/g, ' ').trim().slice(0, 300);
     return { status, problem: `${address} answered ${status} for ${path}${why ? ` (${why})` : ''}`, again: TRY_AGAIN.includes(status) };
   };
 
@@ -129,20 +137,24 @@ export function createVault({ address, namespace, auth }: VaultSettings, io: Vau
   const lookUp = async (token: string): Promise<VaultToken | VaultProblem> => {
     const answer = await send('auth/token/lookup-self', token);
     if ('problem' in answer) return { ...answer, problem: answer.status === 403 ? `VAULT_TOKEN is not accepted: ${answer.problem}` : answer.problem };
-    const { ttl, renewable } = answer.body.data ?? {};
-    if (seconds(ttl) > 0 && renewable !== true) {
-      console.warn(`[madauth] VAULT_TOKEN can't be renewed and expires in ${Math.round(seconds(ttl) / 60)} minutes: use a periodic token. See "Vault and OpenBao" in docs/server.md.`);
+    const { ttl, renewable, period, creation_ttl: creationTtl } = answer.body.data ?? {};
+    if (typeof ttl !== 'number') return { problem: `${address} did not say how long VAULT_TOKEN lives` };
+    if (ttl > 0 && renewable !== true) {
+      console.warn(`[madauth] VAULT_TOKEN can't be renewed and expires in ${Math.round(ttl / 60)} minutes: use a periodic token. See "Vault and OpenBao" in docs/server.md.`);
     }
-    return tokenFor(token, seconds(ttl), renewable === true);
+    const fullSeconds = [period, creationTtl].find((value): value is number => typeof value === 'number' && value > 0);
+    return tokenFor(token, ttl, { fullSeconds, renewable: renewable === true });
   };
 
   const renew = async (current: VaultToken): Promise<VaultToken | VaultProblem> => {
     const answer = await send('auth/token/renew-self', current.token, {});
     if ('problem' in answer) return { ...answer, problem: `VAULT_TOKEN could not be renewed: ${answer.problem}` };
-    const next = tokenFor(current.token, seconds(answer.body.auth?.lease_duration));
+    const lease = answer.body.auth?.lease_duration;
+    if (typeof lease !== 'number') return { problem: `VAULT_TOKEN could not be renewed: ${address} did not say for how long` };
+    const next = tokenFor(current.token, lease);
     // Vault renews up to the token's maximum TTL, so the times get shorter towards its end.
-    if (next.ttlMs > 0 && next.ttlMs < current.ttlMs / 2) {
-      console.warn(`[madauth] VAULT_TOKEN reaches its maximum TTL and expires in ${Math.round(next.ttlMs / 60_000)} minutes: use a periodic token. See "Vault and OpenBao" in docs/server.md.`);
+    if (lease > 0 && next.fullMs < current.fullMs / 2) {
+      console.warn(`[madauth] VAULT_TOKEN reaches its maximum TTL and expires in ${Math.round(lease / 60)} minutes: use a periodic token. See "Vault and OpenBao" in docs/server.md.`);
     }
     return next;
   };
@@ -153,8 +165,8 @@ export function createVault({ address, namespace, auth }: VaultSettings, io: Vau
     if ('problem' in jwt) return jwt;
     const answer = await send(`auth/${mount}/login`, undefined, { role, jwt: jwt.text });
     if ('problem' in answer) return { ...answer, problem: `the login with the Kubernetes role "${role}" failed: ${answer.problem}` };
-    const token = answer.body.auth?.client_token;
-    return token ? tokenFor(token, seconds(answer.body.auth?.lease_duration)) : { problem: `the login with the Kubernetes role "${role}" brought no token` };
+    const { client_token: token, lease_duration: lease } = answer.body.auth ?? {};
+    return token && typeof lease === 'number' ? tokenFor(token, lease) : { problem: `the login with the Kubernetes role "${role}" brought no token` };
   };
 
   let held: VaultToken | undefined;
@@ -175,11 +187,13 @@ export function createVault({ address, namespace, auth }: VaultSettings, io: Vau
   };
 
   const token = async (): Promise<{ token: string } | VaultProblem> => {
+    if ('token' in auth && !HEADER_VALUE.test(auth.token)) return { problem: 'VAULT_TOKEN has a space, a line break or another character that no token has' };
     if ('token' in auth) return heldToken((current) => (current ? renew(current) : lookUp(auth.token)));
     if ('kubernetesRole' in auth) return heldToken(() => logIn(auth.kubernetesRole, auth.mount));
     // Read for every call: whoever keeps the file valid may have replaced the token.
     const file = await readFile(auth.tokenFile);
-    return 'problem' in file ? file : { token: file.text };
+    if ('problem' in file) return file;
+    return HEADER_VALUE.test(file.text) ? { token: file.text } : { problem: `the token file ${auth.tokenFile} has more than a token in it` };
   };
 
   return {
@@ -189,9 +203,11 @@ export function createVault({ address, namespace, auth }: VaultSettings, io: Vau
       const answer = await send(path, used.token, payload);
       // Refused: the token may have been revoked before its time, and a new login brings another. Not right after one,
       // which would make every call that the policy forbids log in again.
-      const stale = 'kubernetesRole' in auth && 'status' in answer && answer.status === 403 && held?.token === used.token && Date.now() - held.since > RENEW_AGAIN_MS;
-      if (!stale) return answer;
-      held = undefined;
+      if (!('kubernetesRole' in auth && 'status' in answer && answer.status === 403)) return answer;
+      // Another call that was refused may have dropped the token already.
+      const isHeld = held?.token === used.token;
+      if (isHeld && Date.now() - held!.since <= RENEW_AGAIN_MS) return answer;
+      if (isHeld) held = undefined;
       const fresh = await token();
       return 'problem' in fresh ? fresh : send(path, fresh.token, payload);
     },

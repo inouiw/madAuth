@@ -103,8 +103,16 @@ function jwkOf(kind: TransitKeyKind, publicKey: string): Promise<JWK> {
 
 const base64 = (data: Uint8Array | string) => Buffer.from(data).toString('base64');
 
-/** What Vault answers for a signature or a hash (`vault:v<version>:<base64>`, for ES256 as JWS has it in base64url) as bytes. */
-const bytesOf = (value: unknown) => new Uint8Array(Buffer.from(String(value).split(':')[2] ?? '', 'base64'));
+/**
+ * A signature, hash or ciphertext as Vault answers it: `vault:v<version>:<base64>`, for ES256 as JWS has it in base64url.
+ * Throws for anything else: an empty hash would equal that of every other code.
+ */
+function valueOf(name: 'signature' | 'hmac' | 'ciphertext', data: Record<string, unknown>): string {
+  const value = data[name];
+  if (typeof value === 'string' && /^vault:v\d+:[\w+/-]+=*$/.test(value)) return value;
+  throw new Error(`Vault: the answer has no ${name}`);
+}
+const bytesOf = (value: string) => new Uint8Array(Buffer.from(value.split(':')[2]!, 'base64'));
 
 /** The version of the key that made a stored value, `vault:v<version>:…`; null for one of another key service. */
 const versionOf = (value: string): number | null => {
@@ -211,7 +219,7 @@ export async function createVaultTransitKeyService(vault: Vault, options: VaultT
     return used.data;
   };
   const mac = async (version: number, data: Uint8Array) =>
-    bytesOf((await must('hmac', nameOf('mac'), { input: base64(data), algorithm: 'sha2-256', key_version: version })).hmac);
+    bytesOf(valueOf('hmac', await must('hmac', nameOf('mac'), { input: base64(data), algorithm: 'sha2-256', key_version: version })));
   /** What binds a value to its deployment and purpose: it opens for no other. */
   const associatedData = (purpose: EncryptionPurpose) => base64(`madauth ${deployment} ${purpose}`);
 
@@ -221,19 +229,21 @@ export async function createVaultTransitKeyService(vault: Vault, options: VaultT
       const signer = (await keys.current()).signers.get(kid);
       if (!signer) throw new Error(`No signing key in Vault has the kid ${kid}.`);
       const how = signer.alg === RSA_SIGNING_ALG ? { signature_algorithm: 'pkcs1v15' } : { marshaling_algorithm: 'jws' };
-      return bytesOf((await must('sign', signer.name, { input: base64(data), hash_algorithm: 'sha2-256', key_version: signer.version, ...how })).signature);
+      return bytesOf(valueOf('signature', await must('sign', signer.name, { input: base64(data), hash_algorithm: 'sha2-256', key_version: signer.version, ...how })));
     },
     mac: async (data) => mac((await keys.current()).macVersions[0]!, data),
     macs: async (data) => Promise.all((await keys.current()).macVersions.map((version) => mac(version, data))),
     encrypt: async (purpose, plaintext) =>
-      String((await must('encrypt', nameOf('encryption'), { plaintext: base64(plaintext), associated_data: associatedData(purpose) })).ciphertext),
+      valueOf('ciphertext', await must('encrypt', nameOf('encryption'), { plaintext: base64(plaintext), associated_data: associatedData(purpose) })),
     async decrypt(purpose, value) {
       // A clean cut: what another key service stored can't be read here.
       const version = versionOf(value);
       if (version === null) return null;
       const used = await use('decrypt', nameOf('encryption'), { ciphertext: value, associated_data: associatedData(purpose) });
       if ('data' in used) {
-        return { plaintext: new Uint8Array(Buffer.from(String(used.data.plaintext ?? ''), 'base64')), current: version >= (await keys.current()).encryptionVersion };
+        const { plaintext } = used.data;
+        if (typeof plaintext !== 'string') throw new Error('Vault: the answer has no plaintext');
+        return { plaintext: new Uint8Array(Buffer.from(plaintext, 'base64')), current: version >= (await keys.current()).encryptionVersion };
       }
       if (used.status === 400 && NOT_ITS_CIPHERTEXT.test(used.problem)) return null;
       throw new Error(`Vault: ${used.problem}`);
@@ -243,7 +253,7 @@ export async function createVaultTransitKeyService(vault: Vault, options: VaultT
       const [signing] = (await keys.current()).webhookKeys;
       if (!signing) return { problem: `Vault has no key ${nameOf('webhook')}` };
       const used = await use('sign', nameOf('webhook'), { input: base64(data), key_version: signing.version });
-      return 'problem' in used ? { problem: `Vault: ${used.problem}` } : { signature: bytesOf(used.data.signature) };
+      return 'problem' in used ? { problem: `Vault: ${used.problem}` } : { signature: bytesOf(valueOf('signature', used.data)) };
     },
   };
   return { keyService };
