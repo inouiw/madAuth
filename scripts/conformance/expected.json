@@ -1,5 +1,9 @@
 {
-  "config": {},
+  "config": {
+    "PASSED": [
+      "oidcc-discovery-endpoint-verification"
+    ]
+  },
   "basic": {
     "FAILED": [
       "oidcc-server",
@@ -30,6 +34,10 @@
       "oidcc-claims-essential",
       "oidcc-refresh-token"
     ],
+    "PASSED": [
+      "oidcc-response-type-missing",
+      "oidcc-ensure-request-with-valid-pkce-succeeds"
+    ],
     "SKIPPED": [
       "oidcc-scope-address",
       "oidcc-scope-phone",
@@ -50,6 +58,28 @@
       "oidcc-ensure-request-with-acr-values-succeeds",
       "oidcc-codereuse-30seconds",
       "oidcc-claims-essential"
+    ],
+    "PASSED": [
+      "oidcc-response-type-missing",
+      "oidcc-userinfo-get",
+      "oidcc-userinfo-post-header",
+      "oidcc-userinfo-post-body",
+      "oidcc-ensure-request-without-nonce-succeeds-for-code-flow",
+      "oidcc-display-page",
+      "oidcc-display-popup",
+      "oidcc-prompt-none-not-logged-in",
+      "oidcc-prompt-none-logged-in",
+      "oidcc-max-age-10000",
+      "oidcc-ensure-request-with-unknown-parameter-succeeds",
+      "oidcc-id-token-hint",
+      "oidcc-login-hint",
+      "oidcc-ui-locales",
+      "oidcc-claims-locales",
+      "oidcc-codereuse",
+      "oidcc-ensure-post-request-succeeds",
+      "oidcc-server-client-secret-post",
+      "oidcc-refresh-token",
+      "oidcc-ensure-request-with-valid-pkce-succeeds"
     ],
     "SKIPPED": [
       "oidcc-scope-address",

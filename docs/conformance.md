@@ -85,7 +85,7 @@ npm run conformance
 
 It takes about a minute and a half; the first time, Docker downloads about 750 MB of images (2.5 GB on disk). The script starts the suite, its database and madAuth in containers named `madauth-conformance-*`, registers the applications, runs the three plans through the suite's REST API, prints each result with the reasons for those that don't pass, and removes the containers and their network. The images stay. It needs no `.env` file, no entry in `/etc/hosts` and no trusted certificate: the suite listens on a free port of `127.0.0.1` alone, and everything else stays on the containers' own network.
 
-- It fails when a result differs from [`expected.json`](../scripts/conformance/expected.json), which lists the modules that don't pass. When a change to madAuth or a new version of the suite changes a result on purpose, update that file and the tables above.
+- It fails when a result differs from [`expected.json`](../scripts/conformance/expected.json), which lists every module, or when a module is missing or new. When a change to madAuth or a new version of the suite changes a result on purpose, update that file and the tables above.
 - `npm run conformance -- --out <dir>` also writes the results as tables (`results.md`) and with the suite's whole logs (`conformance.json`).
 - `npm run conformance -- --only prompt` runs only the modules whose name contains `prompt`.
 - The suite's version is `SUITE_VERSION` in [`run.mjs`](../scripts/conformance/run.mjs).

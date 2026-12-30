@@ -55,8 +55,14 @@ const removeStack = async () => {
   await docker('network', 'rm', NAME).catch(() => {});
 };
 
+/** Takes the network, whose name can exist once: while it does, no second run starts, or cleans up after this one. */
+const claimNetwork = () =>
+  docker('network', 'create', NAME).catch((e) => {
+    if (!/already exists/.test(e.stderr)) throw e;
+    throw new Error(`The Docker network ${NAME} exists: another run is going on, or one was killed. If so, clean up: docker rm -fv $(docker ps -aq --filter name=^${NAME}-); docker network rm ${NAME}`);
+  });
+
 const startSuite = async () => {
-  await docker('network', 'create', NAME);
   const start = (part, ...args) => docker('run', '--detach', '--name', `${NAME}-${part}`, '--network', NAME, ...args, IMAGES[part]);
   await start('mongo', '--network-alias', 'mongodb', '--tmpfs', '/data/db');
   // The `dev` profile has no login. It is reachable from this computer alone, on a free port.
@@ -159,8 +165,14 @@ const runPlan = async (api, id, title, planName, variant, config) => {
 
 // --- The results ---
 
-/** The result expected.json has for a module: it lists those that don't pass. */
-const expectedResult = (planId, module) => Object.entries(expected[planId]).find(([, modules]) => modules.includes(module))?.[0] ?? 'PASSED';
+/** Where a plan's results differ from expected.json, including modules on one side only. */
+const differences = ({ id, title, results }) => {
+  const wanted = new Map(Object.entries(expected[id]).flatMap(([result, modules]) => modules.filter((module) => module.includes(options.only ?? '')).map((module) => [module, result])));
+  const got = new Map(results.map(({ module, result }) => [module, result]));
+  return [...new Set([...wanted.keys(), ...got.keys()])]
+    .filter((module) => wanted.get(module) !== got.get(module))
+    .map((module) => `  ${title}: ${module}: ${got.get(module) ?? 'not run'}, expected ${wanted.get(module) ?? 'no such module'}`);
+};
 
 /** The results as the tables of docs/conformance.md, without their notes. */
 const markdown = (plans) => plans.map(({ title, planName, results }) => [`### ${title}`, '', `\`${planName}\``, '', '| Module | Result |', '| --- | --- |', ...results.map(({ module, result }) => `| \`${module}\` | ${result} |`), ''].join('\n')).join('\n');
@@ -168,9 +180,14 @@ const markdown = (plans) => plans.map(({ title, planName, results }) => [`### ${
 // --- The run ---
 
 if (!existsSync(join(dist, 'standalone/main.mjs'))) throw new Error('Build the server first: npm run build -w packages/server');
-const existing = await docker('ps', '--all', '--quiet', '--filter', `name=^${NAME}-`);
-if (existing) throw new Error(`Containers named ${NAME}-* exist: another run is going on, or one was killed. If so, remove them: docker rm -f $(docker ps -aq --filter name=^${NAME}-) && docker network rm ${NAME}`);
-process.once('SIGINT', () => void removeStack().finally(() => process.exit(130)));
+await claimNetwork();
+// Ctrl-C comes twice under npm, which passes it on: the first one cleans up, the others wait for that.
+let stopping = false;
+process.on('SIGINT', () => {
+  if (stopping) return;
+  stopping = true;
+  void removeStack().finally(() => process.exit(130));
+});
 
 try {
   console.log(`Starting the conformance suite ${SUITE_VERSION} (the first time, Docker downloads about 750 MB of images) …`);
@@ -192,9 +209,8 @@ try {
     writeFileSync(join(options.out, 'results.md'), markdown(plans));
   }
 
-  const different = plans.flatMap(({ id, title, results }) =>
-    results.filter(({ module, result }) => result !== expectedResult(id, module)).map(({ module, result }) => `  ${title}: ${module}: ${result}, expected ${expectedResult(id, module)}`),
-  );
+  if (plans.every(({ results }) => !results.length)) throw new Error(`No module's name contains "${options.only ?? ''}": nothing ran.`);
+  const different = plans.flatMap(differences);
   console.log(different.length ? `\nDifferent from scripts/conformance/expected.json:\n${different.join('\n')}` : '\nAll results are as expected (scripts/conformance/expected.json).');
   if (different.length) process.exitCode = 1;
 } finally {
