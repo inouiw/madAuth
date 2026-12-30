@@ -60,9 +60,11 @@ Other applications (Grafana, Nextcloud, internal tools, native and command-line 
 | | A key service of your own, passed to `createApp` | available |
 | | Azure Key Vault, Google Cloud KMS (built in) | open ([#74](https://github.com/inouiw/madAuth/issues/74)) |
 | E-mail and SMS (a [webhook receiver](https://github.com/inouiw/madAuth-webhooks) sends them) | Development receiver that prints them | available |
-| | Amazon SES (e-mail) and Amazon SNS (SMS) | available |
+| | [Amazon SES (e-mail) and Amazon SNS (SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/aws-ses-mailer) | available |
+| | [SendGrid or Postmark (e-mail)](https://github.com/inouiw/madAuth-webhooks/tree/main/sendgrid-postmark-mailer) | available |
+| | [Twilio (SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/twilio-sms) | available |
+| | [Azure Communication Services (e-mail and SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/azure-communication-services) | available until Microsoft retires it on September 30, 2028 |
 | | Any other service, with a receiver of your own | available |
-| | Ready-made receivers for other services (e.g. SendGrid, Twilio, Azure Communication Services) | open ([#103](https://github.com/inouiw/madAuth/issues/103)) |
 
 New to madAuth? [Getting started](docs/getting-started.md) walks you through the server and the library on your machine.
 
@@ -134,7 +136,7 @@ signInButton.onclick = () => Madauth.showSignInDialog();
 See [Running the madAuth server](docs/server.md) for:
 - the configuration
 - Google Cloud Console setup, and GitHub OAuth App setup
-- the database (SQLite, Postgres, MySQL, MariaDB, Amazon DynamoDB or Cloudflare D1) that stores every user, and webhooks for sending e-mails (with ready-made receivers in [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks), e.g. for Amazon SES), checking sign-ups and receiving events
+- the database (SQLite, Postgres, MySQL, MariaDB, Amazon DynamoDB or Cloudflare D1) that stores every user, and webhooks for sending e-mails (with ready-made receivers in [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks), e.g. for Amazon SES, SendGrid, Postmark and Twilio), checking sign-ups and receiving events
 - Node, Docker, AWS Lambda, Azure Functions and Cloudflare Workers
 - storing users in your own database (custom store adapter)
 - verifying the session in your own backend
