@@ -12,7 +12,7 @@ demo             demo page: plain HTML + TypeScript served by Vite, no framework
 deploy/aws       AWS CDK template to host the madAuth server: Lambda, DynamoDB, keys in AWS KMS, secrets in SSM
 deploy/cloudflare  the madAuth server as a Cloudflare Worker, with the users in D1
 site             the madauth.com website (landing page and blog, see site/README.md) and its infrastructure (site/infra)
-scripts          the release script (see Releasing below), the automatic security updates and the bundle size measurement (see Bundle size)
+scripts          the release script (see Releasing below), the automatic security updates, the bundle size measurement (see Bundle size) and the OpenID Connect conformance run (see Conformance suite)
 ```
 
 ## Running the demo locally
@@ -96,6 +96,14 @@ npm run size -- --check
 ```
 
 fails when a size in kB that one of those files names is more than 1 kB off every measured size, and names the file and line.
+
+## Conformance suite
+
+After a change to the OpenID Connect provider, run the OpenID Foundation's conformance suite against the built server. It takes Docker and about a minute and a half, and fails when a result is not the expected one; CI doesn't run it. See [OpenID Connect conformance](conformance.md):
+
+```bash
+npm run build -w packages/server && npm run conformance
+```
 
 ## Adding a sign-in method
 

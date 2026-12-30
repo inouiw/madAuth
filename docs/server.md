@@ -1392,7 +1392,7 @@ Madauth.onAuthStateChanged((user) => {
 
 **Ending what an application holds:** a password reset or change, [resetting the user's sign-in](#resetting-a-users-sign-in) and deleting the user end every refresh token of the user and stop the user info endpoint answering their access tokens. Removing an application ends its refresh tokens. The application's sign-out, `logout` with `id_token_hint` (an ID token madAuth issued it, also an expired one), ends that application's refresh tokens of the user and the session at the browser when it is the same user's, then redirects to `post_logout_redirect_uri` (with `state`) when it is one of the application's registered `postLogoutRedirectUris`, or to the issuer's `/`. Without a valid `id_token_hint`, madAuth answers 400: it has no page to ask the user.
 
-madAuth aims at the Basic OP profile of the OpenID Foundation and is tested with the `openid-client` library; it hasn't run the conformance suite yet ([#111](https://github.com/inouiw/madAuth/issues/111)).
+madAuth is tested with the `openid-client` library and with the OpenID Foundation's conformance suite, run locally on 31 December 2026 (version 5.3.6); it is not certified. The Config OP plan passes with an [RS256 key](#rs256-id-tokens). The Basic OP plan does not pass as it is, since its requests have no PKCE, which madAuth requires; with PKCE added to them, no test fails, and seven give a warning. See [OpenID Connect conformance](conformance.md) for each result.
 
 ### Devices without a browser
 

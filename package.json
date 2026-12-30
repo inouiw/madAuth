@@ -18,6 +18,7 @@
     "test:scripts": "node --test scripts/security-updates/rules.test.mjs",
     "release": "bash scripts/release.sh",
     "check:worker": "node scripts/check-worker.mjs",
+    "conformance": "node scripts/conformance/run.mjs",
     "size": "npm run build -w packages/google-identity -w packages/web && node scripts/size.mjs"
   },
   "devDependencies": {
