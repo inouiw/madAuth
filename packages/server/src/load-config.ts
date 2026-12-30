@@ -1,5 +1,6 @@
 // The configuration on Node, in Docker, on AWS Lambda and on Azure Functions: config.ts with the built-in stores, AWS
 // KMS and AWS IAM. The drivers and the AWS SDKs are loaded only when a setting needs them.
+import { readFile } from 'node:fs/promises';
 import { awsIamSignerFromSdk, functionUrlRegion } from './aws-iam.js';
 import { createAwsKmsKeyService, deploymentOf, kmsFromSdk } from './aws-kms.js';
 import { ConfigError, MYSQL_URL, POSTGRES_URL, readConfig, redactUrl, type ConfigOverrides, type MadauthConfig, type Runtime } from './config.js';
@@ -120,4 +121,5 @@ const nodeRuntime: Runtime = {
   openStore,
   awsKmsKeyService,
   awsIamSigner,
+  readTextFile: (path) => readFile(path, 'utf8'),
 };

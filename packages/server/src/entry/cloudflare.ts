@@ -67,7 +67,7 @@ const runtimeOf = (bindings: WorkerBindings): Runtime => ({
   databaseUrls: 'DATABASE_URL=d1:<the binding of a D1 database>',
   openStore: (url) => openStore(url, bindings),
   awsKmsKeyService: () => {
-    throw new ConfigError('MADAUTH_KEY_SERVICE=aws-kms is not available on Cloudflare Workers: use local, with MADAUTH_SIGNING_KEY as a secret of the Worker.');
+    throw new ConfigError('MADAUTH_KEY_SERVICE=aws-kms is not available on Cloudflare Workers: use vault-transit, or local with MADAUTH_SIGNING_KEY as a secret of the Worker.');
   },
   awsIamSigner: () => {
     throw new ConfigError(

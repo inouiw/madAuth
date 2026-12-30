@@ -1,6 +1,6 @@
 // The key service: everything madAuth does with its keys goes through it. It signs the tokens, hashes the codes
 // (HMAC) and encrypts the secrets it must read again, each with keys of its own. A key service can keep its keys
-// out of the process (e.g. AWS KMS); the local one below holds them, from MADAUTH_SIGNING_KEY. Each operation has a
+// out of the process (AWS KMS, Vault); the local one below holds them, from MADAUTH_SIGNING_KEY. Each operation has a
 // list of keys: the newest signs, hashes and encrypts, and every listed one still verifies, finds and decrypts,
 // so keys can be rotated. Besides the ES256 keys, a deployment may have RS256 keys, for the ID tokens of OpenID
 // Connect clients that can't verify ES256, and Ed25519 keys, for the webhook calls' `v1a` signatures; they only
@@ -62,6 +62,14 @@ export interface KeyService {
    * webhook key, or a message longer than the key service signs.
    */
   signWebhook?(data: Uint8Array): Promise<{ signature: Uint8Array } | { problem: string }>;
+}
+
+/**
+ * The name of a deployment in the names of its keys in a key service: its MADAUTH_ISSUER's host, in the characters
+ * those names allow.
+ */
+export function deploymentOf(issuer: string): string {
+  return new URL(issuer).host.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
 /**

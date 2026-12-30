@@ -58,6 +58,13 @@ export function publicSigningJwk(jwk: JWK, kid: string): JWK {
 export const thumbprintMembers = (jwk: JWK): JWK =>
   jwk.kty === 'RSA' ? { kty: 'RSA', n: jwk.n, e: jwk.e } : jwk.kty === 'OKP' ? { kty: 'OKP', crv: jwk.crv, x: jwk.x } : { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
 
+/** A public key as madAuth publishes it, with its thumbprint as `kid`: an Ed25519 key as a webhook key, else a signing key. */
+export async function publishedJwk(jwk: JWK): Promise<JWK> {
+  const members = thumbprintMembers(jwk);
+  const kid = await calculateJwkThumbprint(members);
+  return isWebhookJwk(jwk) ? publicWebhookJwk(members, kid) : publicSigningJwk(members, kid);
+}
+
 /**
  * Why `jwk` is not a private ES256 (P-256), RS256 (RSA, 2048 bits or more) or Ed25519 (webhook) key, or null if it
  * is one.

@@ -376,7 +376,7 @@ async function init(options: CliOptions, io: CliIo): Promise<CliResult> {
     variable(
       'MADAUTH_KEY_SERVICE',
       'local',
-      'Where the keys are: local, in the server memory from MADAUTH_SIGNING_KEY; on AWS use aws-kms, see docs/server.md.',
+      'Where the keys are: local, in the server memory from MADAUTH_SIGNING_KEY; in production use aws-kms or vault-transit, see docs/server.md.',
     ),
     // In single quotes, as JSON is full of double quotes. Node's parser removes them; Docker's --env-file
     // keeps them, and the server removes them then. The Ed25519 key signs the webhook calls (v1a), whose

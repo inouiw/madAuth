@@ -36,7 +36,9 @@
     "mysql",
     "mariadb",
     "sqlite",
-    "aws-kms"
+    "aws-kms",
+    "vault",
+    "openbao"
   ],
   "type": "module",
   "engines": {
