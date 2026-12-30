@@ -58,6 +58,8 @@ export async function openMysqlAdapter(url: string, options: MysqlAdapterOptions
   // so an app that bundles madAuth (e.g. the AWS template) and uses another database doesn't need to install it.
   const { createPool } = await import('mysql2/promise').catch((e: unknown) => Promise.reject(e));
   const connectionLimit = options.pool?.connectionLimit ?? fromUrl.connectionLimit ?? 10;
+  // mysql2 takes 0 as no limit, and never opens a connection for a negative one.
+  if (!Number.isInteger(connectionLimit) || connectionLimit < 1) throw new Error('connectionLimit must be an integer of 1 or more');
   const pool = createPool({
     ...fromUrl,
     connectTimeout: 10_000,
@@ -84,7 +86,7 @@ function connectionOptions(url: string): PoolOptions {
   const parsed = new URL(url);
   const mode = parsed.searchParams.get('ssl-mode')?.toUpperCase();
   const ca = parsed.searchParams.get('ssl-ca');
-  const limit = Number(parsed.searchParams.get('connectionLimit') ?? NaN);
+  const limit = parsed.searchParams.get('connectionLimit');
   parsed.searchParams.delete('ssl-mode');
   parsed.searchParams.delete('ssl-ca');
   const verify = mode === 'VERIFY_CA' || mode === 'VERIFY_IDENTITY';
@@ -94,7 +96,7 @@ function connectionOptions(url: string): PoolOptions {
   if (ca !== null && !verify) throw new Error('ssl-ca needs ssl-mode=VERIFY_IDENTITY or ssl-mode=VERIFY_CA: without it the certificate is not checked');
   return {
     uri: parsed.href,
-    ...(Number.isInteger(limit) ? { connectionLimit: limit } : {}),
+    ...(limit === null ? {} : { connectionLimit: Number(limit) }),
     ...(mode === 'REQUIRED' ? { ssl: { rejectUnauthorized: false } } : {}),
     ...(verify ? { ssl: { rejectUnauthorized: true, verifyIdentity: mode === 'VERIFY_IDENTITY', ...(ca === null ? {} : { ca: readFileSync(ca, 'utf8') }) } } : {}),
   };

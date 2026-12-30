@@ -377,9 +377,17 @@ async function storeFromDatabaseUrl(url: string | undefined, options: { migrate:
   }
 }
 
-/** The URL without its user name and password, for error messages. */
-function redactUrl(url: string): string {
-  return url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, '$1');
+/**
+ * The database URL for messages: scheme, host and path only. The drivers take a password as a query parameter too.
+ * An `@` after the host, or a URL that can't be parsed, means a password with special characters that were not
+ * encoded: any part of it could be the password then, so only the scheme is left.
+ */
+export function redactUrl(url: string): string {
+  const [, scheme, rest] = /^([a-z][\w+.-]*:(?:\/\/)?)(.*)$/is.exec(url) ?? [, '', url];
+  const hidden = `${scheme}…`;
+  if (!scheme.endsWith('//')) return /[@?#]/.test(rest) ? hidden : url;
+  const { host, pathname, search, hash } = URL.canParse(url) ? new URL(url) : { host: '', pathname: '', search: '', hash: '' };
+  return host && !/@/.test(pathname + search + hash) ? `${scheme}${host}${pathname}` : hidden;
 }
 
 async function postgresStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter> {

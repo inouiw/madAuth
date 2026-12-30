@@ -284,6 +284,7 @@ describe('init', () => {
 
     expect(await init('--app-url', 'localhost:5173')).toEqual(failsWith('The app URL must be an http(s) URL'));
     expect(await init('--database', 'mongodb://db/madauth')).toEqual(failsWith('sqlite:<path>, postgres://'));
+    expect((await init('--database', 'mongodb://u:secret@db/madauth?password=secret')).output).not.toContain('secret');
     expect(await init('--webhook-url', 'http://hooks.example.com/x')).toEqual(failsWith('WEBHOOK_URL must be an https URL'));
     expect(existsSync(file)).toBe(false);
   });

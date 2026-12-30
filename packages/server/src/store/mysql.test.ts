@@ -537,6 +537,14 @@ describe('MySQL adapter', () => {
     await expect(openMysqlAdapter('mysql://127.0.0.1:1/madauth?ssl-mode=REQUIRED&ssl-ca=/ca.pem')).rejects.toThrow(/ssl-ca needs/);
   });
 
+  it('refuses a connectionLimit with which it could never connect, or would without a limit', async () => {
+    for (const limit of ['0', '-1', '1.5', 'many', '']) {
+      await expect(openMysqlAdapter(`mysql://127.0.0.1:1/madauth?connectionLimit=${limit}`)).rejects.toThrow(/connectionLimit must be an integer of 1 or more/);
+    }
+    await expect(openMysqlAdapter('mysql://127.0.0.1:1/madauth', { pool: { connectionLimit: 0 } })).rejects.toThrow(/connectionLimit must be/);
+    await expect(openMysqlAdapter('mysql://127.0.0.1:1/madauth?connectionLimit=1')).rejects.toThrow(/ECONNREFUSED/);
+  });
+
   it('is built only on the public API, like a custom adapter', () => {
     const source = readFileSync(new URL('./mysql.ts', import.meta.url), 'utf8');
     const imports = [...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]);

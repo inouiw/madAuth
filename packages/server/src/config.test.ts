@@ -1,7 +1,7 @@
 import { importJWK } from 'jose';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfigError, envVars, loadConfig, methodConfig } from './config.js';
+import { ConfigError, envVars, loadConfig, methodConfig, redactUrl } from './config.js';
 import { CLIENT_ID, WEBHOOK_SECRET, WEBHOOK_URL, signingKey } from './test/helpers.js';
 import { createSqliteAdapter } from './store/sqlite.js';
 import { generateWebhookKey } from './keys.js';
@@ -177,6 +177,24 @@ describe('loadConfig', () => {
     }
     // A host with several addresses fails with a code and an empty message.
     await expect(loadConfig({ ...env, ...hook, DATABASE_URL: 'mysql://madauth:secret@localhost:1/madauth' })).rejects.toThrow(/ECONNREFUSED/);
+  });
+
+  it('never prints a password of DATABASE_URL, wherever it is in the URL', async () => {
+    const messageFor = async (url: string) => ((await loadConfig({ ...env, ...hook, DATABASE_URL: url }).catch((e: Error) => e)) as Error).message;
+
+    for (const scheme of ['mysql', 'mariadb', 'postgres', 'postgresql']) {
+      expect(await messageFor(`${scheme}://127.0.0.1:1/madauth?user=u&password=secret#secret`)).toMatch(new RegExp(`^DATABASE_URL: could not use "${scheme}://127\\.0\\.0\\.1:1/madauth": (?!.*secret)`, 's'));
+      // Special characters that were not encoded: the parts of the password end up anywhere.
+      for (const rest of ['u:secret/x@127.0.0.1:1/d', 'u:1/secret@127.0.0.1:1/d', 'u:1?secret@127.0.0.1:1/d', 'u:1#secret@127.0.0.1:1/d', '127.0.0.1:1/d?password=x@secret']) {
+        expect(redactUrl(`${scheme}://${rest}`)).toBe(`${scheme}://…`);
+      }
+    }
+    for (const url of ['mysql://127.0.0.1:1/d?password=secret&ssl-mode=x', 'mysql://127.0.0.1:1/d?password=secret&ssl-ca=/ca.pem', 'mysql://127.0.0.1:1/d?password=secret&connectionLimit=0', 'mongodb://db/madauth?password=secret', 'mongodb://u:secret@a,b/madauth', 'postgres:u:secret@db/madauth']) {
+      const message = await messageFor(url);
+      expect(message).toContain('DATABASE_URL');
+      expect(message).not.toContain('secret');
+    }
+    expect(redactUrl('madauth.db')).toBe('madauth.db');
   });
 
   it('DATABASE_MIGRATE is true or false, and only for Postgres and MySQL', async () => {
