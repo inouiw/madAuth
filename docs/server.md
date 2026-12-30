@@ -1,10 +1,10 @@
 # Running the madAuth server
 
-`@madauth/server` signs users in with Google, with GitHub, with e-mail & password, with a passwordless e-mail link or with an authenticator app (TOTP), asks for a second factor (the app, or a code by SMS) when the policy says so, and issues the madAuth session. You can run it with Node, as a Docker container, an AWS Lambda function or an Azure Function.
+`@madauth/server` signs users in with Google, with GitHub, with e-mail & password, with a passwordless e-mail link or with an authenticator app (TOTP), asks for a second factor (the app, or a code by SMS) when the policy says so, and issues the madAuth session. You can run it with Node, as a Docker container, an AWS Lambda function, an Azure Function or a Cloudflare Worker.
 
 To set it up on your machine step by step, see [Getting started](getting-started.md).
 
-Every user is stored, whichever way they sign in, through a [store adapter](#custom-store-adapter): SQLite, [Postgres](#postgres), [MySQL and MariaDB](#mysql-and-mariadb) and [Amazon DynamoDB](#dynamodb) are built in, and other databases need a small adapter of your own. A user has one id (`usr_…`) and one e-mail address, and one account per sign-in method they have: the password, the Google account (known by Google's stable `sub`), the GitHub account (known by GitHub's user id), the authenticator app, the e-mail link, and the phone number for SMS codes. A method signs in only users who have it: a Google or GitHub sign-in with the address of a user who signs in with a password (and perhaps the authenticator app) is refused (`403 other_method`; after a redirect flow, `madauth_error=other_method`), since whoever controls that account must not get past them. The one exception is a sign-up nobody finished (its e-mail link was never used, or the app was never set up): a Google or GitHub sign-in with its address takes that user over and drops the unproven password. "Forgot password?" only resets a password that exists: a user who signs in with Google or GitHub alone gets an e-mail that says how they sign in instead (`email.send_password_reset_no_password`), and the answer is the same as for any address.
+Every user is stored, whichever way they sign in, through a [store adapter](#custom-store-adapter): SQLite, [Postgres](#postgres), [MySQL and MariaDB](#mysql-and-mariadb), [Amazon DynamoDB](#dynamodb) and [Cloudflare D1](#cloudflare-d1) are built in, and other databases need a small adapter of your own. A user has one id (`usr_…`) and one e-mail address, and one account per sign-in method they have: the password, the Google account (known by Google's stable `sub`), the GitHub account (known by GitHub's user id), the authenticator app, the e-mail link, and the phone number for SMS codes. A method signs in only users who have it: a Google or GitHub sign-in with the address of a user who signs in with a password (and perhaps the authenticator app) is refused (`403 other_method`; after a redirect flow, `madauth_error=other_method`), since whoever controls that account must not get past them. The one exception is a sign-up nobody finished (its e-mail link was never used, or the app was never set up): a Google or GitHub sign-in with its address takes that user over and drops the unproven password. "Forgot password?" only resets a password that exists: a user who signs in with Google or GitHub alone gets an e-mail that says how they sign in instead (`email.send_password_reset_no_password`), and the answer is the same as for any address.
 
 ## How it works
 
@@ -32,7 +32,7 @@ All settings are environment variables. `npx @madauth/server init` asks for the 
 | `MADAUTH_SIGNING_KEY` | with `local` | Private ES256 key (JWK JSON) that signs the sessions; the keys that hash the codes and encrypt the stored secrets are derived from it. Or a set of keys, the newest first, to [rotate](#rotating-the-signing-key) it: `{"keys":[<new>,<old>]}`; an RS256 key in the set signs the ID tokens of the OpenID Connect clients that need it (see [RS256 ID tokens](#rs256-id-tokens)), an Ed25519 key the webhook calls (see [Webhook signing key](#webhook-signing-key)). Use the same value on every instance and keep it secret. |
 | `ALLOWED_ORIGINS` | yes | Comma-separated origins of your apps, e.g. `https://app.example.com`. Only these may call the server or be redirected back to. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | From madAuth before 0.7: imported once into the [providers](#providers) in the store when it has none of that kind, and ignored when it has one; either way the log says to remove them. Google and GitHub are providers now, which admins manage. |
-| `DATABASE_URL` | yes | Where the users are stored: `sqlite:<path>`, e.g. `sqlite:/data/madauth.db`, `postgres://<user>:<password>@<host>:5432/<database>` or `postgresql://…` (see [Postgres](#postgres)), `mysql://<user>:<password>@<host>:3306/<database>` or `mariadb://…` (see [MySQL and MariaDB](#mysql-and-mariadb)), or `dynamodb:<table>` (see [DynamoDB](#dynamodb)). For other databases pass your own [store adapter](#custom-store-adapter) instead. |
+| `DATABASE_URL` | yes | Where the users are stored: `sqlite:<path>`, e.g. `sqlite:/data/madauth.db`, `postgres://<user>:<password>@<host>:5432/<database>` or `postgresql://…` (see [Postgres](#postgres)), `mysql://<user>:<password>@<host>:3306/<database>` or `mariadb://…` (see [MySQL and MariaDB](#mysql-and-mariadb)), `dynamodb:<table>` (see [DynamoDB](#dynamodb)), or, on Cloudflare Workers, `d1:<binding>` (see [Cloudflare D1](#cloudflare-d1)). For other databases pass your own [store adapter](#custom-store-adapter) instead. |
 | `DATABASE_MIGRATE` | no | With a Postgres, MySQL or MariaDB `DATABASE_URL`: `true` (default) creates and upgrades madAuth's tables at start, `false` only checks that they are up to date, for a database user that may not change tables. See [Postgres](#postgres) and [MySQL and MariaDB](#mysql-and-mariadb). |
 | `INITIAL_ADMIN_EMAIL` | no | Who signs in with this address gets the role `admin`, once the address is proven: confirmed by e-mail, or verified by Google or GitHub. Once per value; see [The first admin](#the-first-admin). |
 | `WEBHOOK_URL` | for the e-mail methods | Your [webhook](#webhooks) receiver, which sends the e-mails and can check sign-ups and receive events. Must be https, except `localhost`, `127.0.0.1` and `host.docker.internal`. |
@@ -46,7 +46,7 @@ All settings are environment variables. `npx @madauth/server init` asks for the 
 | `SESSION_TTL` | no | Lifetime of a session token in seconds: how long your backends accept it. Default `28800` (8 hours). The web library renews it when needed, see [Sessions](#sessions). |
 | `SESSION_RENEWAL_TTL` | no | How long a user stays signed in without opening your app, in seconds: a session can be renewed this long after its last renewal. Default `2592000` (30 days). Not less than `SESSION_TTL`. |
 | `COOKIE_DOMAIN` | no | Cookie domain, e.g. `.example.com`, so backends on sibling subdomains receive the session cookie. By default the cookie belongs to the server's host only. |
-| `CLIENT_IP_HEADER` | no | The request header in which the proxy in front of madAuth passes the browser's IP address, e.g. `x-forwarded-for`, `x-real-ip` or `cf-connecting-ip`. Its last entry counts: the one the nearest proxy added, which the browser can't forge. Set it only behind a proxy that sets the header. Default: the address the runtime sees (the socket's on Node and Docker, the source IP on AWS Lambda; none on Azure Functions, set `x-forwarded-for` there). The address is only shown in the [list of sessions](#seeing-and-ending-sessions). |
+| `CLIENT_IP_HEADER` | no | The request header in which the proxy in front of madAuth passes the browser's IP address, e.g. `x-forwarded-for`, `x-real-ip` or `cf-connecting-ip`. Its last entry counts: the one the nearest proxy added, which the browser can't forge. Set it only behind a proxy that sets the header. Default: the address the runtime sees (the socket's on Node and Docker, the source IP on AWS Lambda, `cf-connecting-ip` on Cloudflare Workers; none on Azure Functions, set `x-forwarded-for` there). The address is only shown in the [list of sessions](#seeing-and-ending-sessions). |
 | `PORT` | no | Port for the Node / Docker server. Default `8787`. |
 
 A server needs no sign-in method to start. Google and GitHub are [providers](#providers) in the store, which an admin adds, or, before the first admin exists, whoever has the [setup token](#first-setup). The e-mail methods come with a webhook that sends the e-mails: e-mail & password sign-in needs `email.send_verification` and `email.send_password_reset` among its events, the e-mail link needs `email.send_signin_link`, sign-up with the authenticator app alone needs `email.send_verification`. Which configured methods are on, and whether they ask for the authenticator app, admins set while the server runs, see [Sign-in methods](#sign-in-methods).
@@ -505,6 +505,30 @@ import { openMysqlAdapter } from '@madauth/server/mysql';
 await start({ store: await openMysqlAdapter(process.env.MYSQL_URL!, { pool: { connectionLimit: 5 } }) });
 ```
 
+### Cloudflare D1
+
+On [Cloudflare Workers](#cloudflare-workers), store the users in a [D1](https://developers.cloudflare.com/d1/) database with `DATABASE_URL=d1:<binding>`, the name the database is bound to the Worker with in `wrangler.jsonc`:
+
+```jsonc
+"vars": { "DATABASE_URL": "d1:DB" },
+"d1_databases": [{ "binding": "DB" }]
+```
+
+Without a `database_id`, `wrangler deploy` creates the database and writes its id into the file.
+
+**The tables create themselves.** The first request to a new version of the Worker creates madAuth's tables in an empty database, or upgrades those of an older madAuth. The change is one transaction that only one of several instances can make, so instances that start at the same time don't disturb each other, and an interrupted upgrade leaves the tables as they were. The schema version is in the table `madauth_schema`. If you created the tables yourself, record the version they were created for:
+
+```sql
+CREATE TABLE IF NOT EXISTS madauth_schema (version INTEGER NOT NULL);
+INSERT INTO madauth_schema VALUES (19);
+```
+
+**Rolling back.** A madAuth older than the tables refuses the database when an instance starts. To go back, restore the database to the time before the upgrade with [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) (it keeps 30 days on the Paid plan) as well; what users did since is lost.
+
+**Every query goes to the primary database,** also with read replication on, so an ended session or a used code counts at once everywhere. The primary is in one region, and a request makes several queries, so for users far from it [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/) can help: it runs the Worker near the database.
+
+To create the adapter in your own entry file, use `openD1Adapter(env.DB)` from `@madauth/server/d1`.
+
 ## Hosting
 
 Ready-made deployment templates are in [`deploy/`](../deploy/README.md). On AWS, [`deploy/aws`](../deploy/aws/README.md) creates the Lambda function, the DynamoDB table and the secrets in the Parameter Store with one `cdk deploy`.
@@ -605,6 +629,26 @@ Set the environment variables as application settings.
 
 For e-mail & password sign-in on Lambda or Azure, SQLite does not fit: their file system is not persistent. On Lambda, use [DynamoDB](#dynamodb): `DATABASE_URL=dynamodb:<table>` works with the bundle as it is. On Azure, use [Postgres](#postgres) (`DATABASE_URL=postgres://…`), [MySQL or MariaDB](#mysql-and-mariadb) (`DATABASE_URL=mysql://…`), both in the bundle as well, or a [custom store adapter](#custom-store-adapter). Password hashing needs about 32 MB per sign-in; give a Lambda function at least 256 MB.
 
+### Cloudflare Workers
+
+[`deploy/cloudflare`](../deploy/cloudflare/README.md) is a Worker ready to deploy, with the steps. To add madAuth to a Wrangler project of your own, install `@madauth/server` and make this the Worker's main file:
+
+```ts
+export { default } from '@madauth/server/cloudflare';
+```
+
+- **Settings** are the Worker's variables, with the names from [Configuration](#configuration); `MADAUTH_SIGNING_KEY` and `WEBHOOK_SECRET` are secrets of the Worker (`wrangler secret put`), never `vars`. To load them from elsewhere, e.g. the Secrets Store, export `createWorker({ env })` instead: `env` gets the Worker's bindings and returns the settings, once per instance.
+- **Users** are in [D1](#cloudflare-d1): `DATABASE_URL=d1:<binding>`.
+- **The compatibility date** must be 2026-08-04 or later, which includes the Node.js compatibility madAuth needs; with an earlier one, add the flag `nodejs_compat`.
+- **Add the flag `global_fetch_strictly_public`** if your webhook receiver or `API_KEY_SCOPES_URL` is on the same domain: without it, Cloudflare sends such a call past your Workers to the origin.
+
+**Passwords need the Workers Paid plan.** Hashing a password takes about 100 to 200 ms of CPU time (see [Password security](password-security.md#hashing)); the Free plan ends a request after 10 ms, the Paid plan after 30 seconds. madAuth doesn't use a weaker hash to fit. The limits aren't enforced by `wrangler dev`, so a password sign-in that works there still fails on the Free plan. A hash needs 32 MB for a moment, and an instance has 128 MB; it computes one at a time.
+
+Not available on Workers:
+
+- **`MADAUTH_KEY_SERVICE=aws-kms`** and **`WEBHOOK_AUTH=aws-iam`**: a Worker has no AWS role. Use `local`, with the key as a secret; the receiver checks the `v1a` signature or `WEBHOOK_SECRET`.
+- **`sqlite:`, `postgres://`, `mysql://` and `dynamodb:`** as `DATABASE_URL`. Postgres and MySQL through Hyperdrive are open ([#100](https://github.com/inouiw/madAuth/issues/100)): by default Hyperdrive answers queries from a cache, so an ended session could go on and a wrong code not be counted. Another database takes a [store adapter of your own](#registering-your-adapter).
+
 ### Your own Node server
 
 `start` runs madAuth as a server of its own. To serve it from your own Node server instead, create the app:
@@ -641,7 +685,7 @@ On the host, for Docker and for Node alike:
 - **Never `--inspect`, and no heap snapshots in production.** `--inspect` opens a debugger that reads all of the server's memory; a heap snapshot (`--heapsnapshot-signal`, `--heapsnapshot-near-heap-limit`, `v8.writeHeapSnapshot()`) writes it to a file. Check `NODE_OPTIONS` too. Node also starts the debugger when it gets the signal `SIGUSR1`, which any process of the same user can send; `--disable-sigusr1` (Node 22.14 or newer) turns that off: `NODE_OPTIONS=--disable-sigusr1 npx @madauth/server start --env-file .env`.
 - **No core dumps.** In Docker, the `ulimits` setting above. With Node on the host, run `ulimit -c 0` before you start it, or set `LimitCORE=0` in its systemd unit. When `/proc/sys/kernel/core_pattern` starts with `|`, the kernel hands each crash to that program whatever the limit, for containers too. systemd-coredump keeps no dump at a limit of 0; check any other.
 
-AWS Lambda and Azure Functions need none of this: the platform runs the code in managed, isolated environments.
+AWS Lambda, Azure Functions and Cloudflare Workers need none of this: the platform runs the code in managed, isolated environments.
 
 ## Webhooks
 
@@ -1077,11 +1121,11 @@ The models and their fields are in `madauthSchema` (exported by `@madauth/server
 npx @madauth/server schema --dialect postgres
 ```
 
-`mysql` (also for MariaDB) and `sqlite` work as well. Strings must be compared exactly, with case, accents and trailing spaces; the MySQL output sets a collation that does. The built-in SQLite, [Postgres](#postgres) and [MySQL](#mysql-and-mariadb) adapters ([`sqlite.ts`](../packages/server/src/store/sqlite.ts), [`postgres.ts`](../packages/server/src/store/postgres.ts), [`mysql.ts`](../packages/server/src/store/mysql.ts)) use only this public API, so they are complete examples for other SQL databases. The DynamoDB adapter ([`dynamodb.ts`](../packages/server/src/store/dynamodb.ts)) is one for a database without SQL.
+`mysql` (also for MariaDB) and `sqlite` work as well. Strings must be compared exactly, with case, accents and trailing spaces; the MySQL output sets a collation that does. The built-in SQLite, [Postgres](#postgres), [MySQL](#mysql-and-mariadb) and [D1](#cloudflare-d1) adapters ([`sqlite.ts`](../packages/server/src/store/sqlite.ts), [`postgres.ts`](../packages/server/src/store/postgres.ts), [`mysql.ts`](../packages/server/src/store/mysql.ts), [`d1.ts`](../packages/server/src/store/d1.ts)) use only this public API, so they are complete examples for other SQL databases. The DynamoDB adapter ([`dynamodb.ts`](../packages/server/src/store/dynamodb.ts)) is one for a database without SQL.
 
 ### Schema versions
 
-`madauthSchema.version` increases when a madAuth release adds a model or a field. The built-in SQLite, Postgres and MySQL adapters upgrade their database by themselves. For your own SQL tables, print the changes since the version they were created for and run them before you deploy the new madAuth version:
+`madauthSchema.version` increases when a madAuth release adds a model or a field. The built-in SQLite, Postgres, MySQL and D1 adapters upgrade their database by themselves. For your own SQL tables, print the changes since the version they were created for and run them before you deploy the new madAuth version:
 
 ```bash
 npx @madauth/server schema --dialect postgres --from 1
@@ -1125,7 +1169,7 @@ storeAdapterContract({ describe, it, expect }, () => createMyAdapter(process.env
 
 ### Registering your adapter
 
-Every entry point takes a `store` instead of `DATABASE_URL`. Build and deploy your entry file like any Lambda function, Azure Function or Node app.
+Every entry point takes a `store` instead of `DATABASE_URL`. Build and deploy your entry file like any Lambda function, Azure Function, Worker or Node app.
 
 AWS Lambda:
 
@@ -1152,6 +1196,15 @@ import { start } from '@madauth/server/node';
 import { createMyAdapter } from './my-adapter.js';
 
 await start({ store: createMyAdapter(process.env.MY_DB_URL!) });
+```
+
+Cloudflare Workers, where `store` can be a function of the Worker's bindings. It runs once per instance, and a connection opened in one request can't be used in another:
+
+```ts
+import { createWorker } from '@madauth/server/cloudflare';
+import { createMyAdapter } from './my-adapter.js';
+
+export default createWorker({ store: (env) => createMyAdapter(env.MY_DB_URL as string) });
 ```
 
 With `createApp`, pass it to `loadConfig`: `createApp(await loadConfig(process.env, { store }))`.

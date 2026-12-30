@@ -36,7 +36,7 @@ import { createApp, loadConfig } from '@madauth/server';
 const app = createApp(await loadConfig(process.env)); // a Hono app: app.fetch(request) → response
 ```
 
-The package also contains self-contained bundles for AWS Lambda (`dist/standalone/lambda.mjs`) and Azure Functions (`dist/standalone/azure.mjs`).
+The package also contains self-contained bundles for AWS Lambda (`dist/standalone/lambda.mjs`) and Azure Functions (`dist/standalone/azure.mjs`). On Cloudflare Workers, your Worker exports `@madauth/server/cloudflare`: see [the template](https://github.com/inouiw/madAuth/blob/main/deploy/cloudflare/README.md).
 
 ## Entry points
 
@@ -49,7 +49,8 @@ The package also contains self-contained bundles for AWS Lambda (`dist/standalon
 | `@madauth/server/dynamodb` | the Amazon DynamoDB store |
 | `@madauth/server/postgres` | the Postgres store |
 | `@madauth/server/mysql` | the MySQL and MariaDB store |
-| `@madauth/server/node`, `/lambda`, `/azure` | hosting entry points |
+| `@madauth/server/d1` | the Cloudflare D1 store |
+| `@madauth/server/node`, `/lambda`, `/azure`, `/cloudflare` | hosting entry points |
 | `@madauth/server/testing` | a contract test suite for custom store adapters |
 
 ## Documentation

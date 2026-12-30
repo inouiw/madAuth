@@ -193,7 +193,8 @@ export class ScopeCatalog {
 
   constructor(
     private readonly url: string | undefined,
-    private readonly fetcher: typeof fetch = fetch,
+    // Not `fetch` itself: Cloudflare Workers refuse a fetch that is called as a method of another object.
+    private readonly fetcher: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   async all(): Promise<{ scopes: Scope[]; complete: boolean }> {

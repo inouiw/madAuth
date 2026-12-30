@@ -7,9 +7,10 @@ same server; they differ in where the users are stored and how the secrets are k
 | --- | --- | --- | --- | --- |
 | AWS Lambda | [`aws/`](aws/README.md) | yes | yes | DynamoDB |
 | Docker (any VM or container host) | [`docs/server.md`](../docs/server.md#docker) | yes | yes | SQLite on a volume, [Postgres](../docs/server.md#postgres), or [MySQL or MariaDB](../docs/server.md#mysql-and-mariadb) |
+| Cloudflare Workers | [`cloudflare/`](cloudflare/README.md) | yes | yes, with the Workers Paid plan | [D1](../docs/server.md#cloudflare-d1) |
 | Azure Functions | [`docs/server.md`](../docs/server.md#azure-functions) | yes | needs a database | [Postgres](../docs/server.md#postgres), [MySQL or MariaDB](../docs/server.md#mysql-and-mariadb) or a [custom store adapter](../docs/server.md#custom-store-adapter) |
 
-More templates (Azure, Docker with HTTPS) will be added next to `aws/`.
+More templates (Azure, Docker with HTTPS) will be added next to `aws/` and `cloudflare/`.
 
 ## Wherever you host it
 

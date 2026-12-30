@@ -1,7 +1,8 @@
 import { importJWK } from 'jose';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfigError, envVars, loadConfig, methodConfig, redactUrl } from './config.js';
+import { ConfigError, envVars, methodConfig, redactUrl } from './config.js';
+import { loadConfig } from './load-config.js';
 import { CLIENT_ID, WEBHOOK_SECRET, WEBHOOK_URL, signingKey } from './test/helpers.js';
 import { createSqliteAdapter } from './store/sqlite.js';
 import { generateWebhookKey } from './keys.js';

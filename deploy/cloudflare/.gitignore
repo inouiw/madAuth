@@ -1,0 +1,5 @@
+# Wrangler's local state, and the files with secrets
+.wrangler/
+.dev.vars
+secrets.env
+node_modules/

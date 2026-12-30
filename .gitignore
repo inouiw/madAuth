@@ -6,3 +6,5 @@ dist/
 *.db-shm
 *.db-wal
 .aws-sam/
+.wrangler/
+.dev.vars

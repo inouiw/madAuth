@@ -247,7 +247,8 @@ export class ClientMetadataDocuments {
   private readonly failures = new Map<string, { reason: string; until: number }>();
 
   constructor(
-    private readonly fetcher: typeof fetch = fetch,
+    // Not `fetch` itself: Cloudflare Workers refuse a fetch that is called as a method of another object.
+    private readonly fetcher: typeof fetch = (input, init) => fetch(input, init),
     private readonly resolve: ResolveHost = resolveHost,
   ) {}
 

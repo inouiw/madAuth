@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliIo } from './cli.js';
-import { loadConfig } from './config.js';
+import { loadConfig } from './load-config.js';
 import { DEV_WEBHOOK_RECEIVER_URL } from './webhooks.js';
 import { fakeKms } from './test/kms.js';
 
