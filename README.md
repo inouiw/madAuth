@@ -63,7 +63,6 @@ Other applications (Grafana, Nextcloud, internal tools, native and command-line 
 | | [Amazon SES (e-mail) and Amazon SNS (SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/aws-ses-mailer) | available |
 | | [SendGrid or Postmark (e-mail)](https://github.com/inouiw/madAuth-webhooks/tree/main/sendgrid-postmark-mailer) | available |
 | | [Twilio (SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/twilio-sms) | available |
-| | [Azure Communication Services (e-mail and SMS)](https://github.com/inouiw/madAuth-webhooks/tree/main/azure-communication-services) | available until Microsoft retires it on September 30, 2028 |
 | | Any other service, with a receiver of your own | available |
 
 New to madAuth? [Getting started](docs/getting-started.md) walks you through the server and the library on your machine.
