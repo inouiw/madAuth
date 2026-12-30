@@ -20,6 +20,8 @@ const buttonColors = {
  */
 export class GitHub implements SignInProvider {
   readonly method = 'github' as const;
+  /** The button's look; the methods view shows the mark next to the provider's name. */
+  readonly brand = { logo: GITHUB_MARK, colors: buttonColors, font: "500 14px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" };
   #ctx?: ProviderContext;
 
   async setup(ctx: ProviderContext): Promise<Result> {
@@ -38,7 +40,7 @@ export class GitHub implements SignInProvider {
     return renderRedirectButton(container, options, {
       ctx: this.#ctx!,
       method: 'github',
-      style: { logo: GITHUB_MARK, colors: buttonColors, font: "500 14px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" },
+      style: this.brand,
     });
   }
 

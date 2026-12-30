@@ -96,10 +96,16 @@ export function methodRoutes(app: Hono, ctx: AppContext, onRemoved: (account: St
   const { users } = ctx;
   /**
    * The second factors among `accounts` that are on, as a sign-in from the request's app counts them: a passkey only
-   * on the domain it was made for (see `secondStep`).
+   * on the domain it was made for (see `secondStep`). A browser sends no Origin with a GET on madAuth's own origin
+   * (an app that proxies /auth): the app is then the page's, as Referer names it, or the issuer's.
    */
   const factorsHere = (c: Context, methods: MethodsNow, accounts: StoredAccount[]) =>
-    factorsAmong(accounts, factorsOn(methods.configured, methods.settings), usableOn(passkeyDomain(ctx.config, appOriginOf(c))));
+    factorsAmong(accounts, factorsOn(methods.configured, methods.settings), usableOn(passkeyDomain(ctx.config, appOriginOf(c) ?? refererOf(c) ?? ctx.config.issuer)));
+  const refererOf = (c: Context): string | undefined => {
+    const referer = c.req.header('referer');
+    const origin = referer && URL.canParse(referer) ? new URL(referer).origin : undefined;
+    return origin && ctx.config.allowedOrigins.includes(origin) ? origin : undefined;
+  };
 
   app.get('/auth/methods', async (c) => {
     const signedIn = await ctx.currentSignIn(c);

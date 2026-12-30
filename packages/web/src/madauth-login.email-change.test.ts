@@ -58,8 +58,8 @@ describe('changing the e-mail address', () => {
     const server = changeServer();
     await openMethods();
 
-    expect(text('[data-address] .hint')).toBe('grace@example.com');
-    await click('[data-address] [data-action="change-email"]');
+    expect(text('[data-row="address"] .hint')).toBe('grace@example.com');
+    await click('[data-row="address"] [data-action="change-email"]');
     expect(text('h2')).toBe('Change email address');
 
     fill('newEmail', 'grace@example.com');
@@ -77,9 +77,9 @@ describe('changing the e-mail address', () => {
 
     fill('code', CODE);
     await submit('code');
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('Your email address is now grace@new.example.');
-    expect(text('[data-address] .hint')).toBe('grace@new.example');
+    expect(text('[data-row="address"] .hint')).toBe('grace@new.example');
     expect(Madauth.currentUser?.email).toBe('grace@new.example');
     expect(server.mails.at(-1)).toMatchObject({ purpose: 'changed', to: 'grace@example.com' });
   });
@@ -101,7 +101,7 @@ describe('changing the e-mail address', () => {
     server.emailChange = false;
     await openMethods();
 
-    expect(text('[data-address] .hint')).toBe('grace@example.com');
+    expect(text('[data-row="address"] .hint')).toBe('grace@example.com');
     expect($('[data-action="change-email"]')).toBeNull();
     expect(Madauth.email.changeable).toBe(false);
     const result = await Madauth.email.change({ email: 'grace@new.example' });
@@ -119,7 +119,7 @@ describe('changing the e-mail address', () => {
     expect(result).toMatchObject({ isSuccess: true, emailChanged: 'grace@new.example' });
     expect(location.hash).toBe('');
     expect(Madauth.currentUser?.email).toBe('grace@new.example');
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('Your email address is now grace@new.example.');
   });
 

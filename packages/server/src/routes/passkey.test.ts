@@ -101,6 +101,19 @@ describe('adding a passkey', () => {
     expect(await list.json()).toMatchObject({ methods: [{ method: 'password', signIn: true }, { method: 'passkey', name: 'Laptop', signIn: true }] });
   });
 
+  it('PK1: the list counts it as a second factor in the app it was made for, also without the Origin a browser leaves out of a GET', async () => {
+    const { app, cookie } = await withGrace();
+    await addPasskey(app, cookie);
+    const secondFactors = async (headers: Record<string, string>) =>
+      ((await (await app.request('/auth/methods', { headers: { Cookie: cookie, ...headers } })).json()) as { secondFactors: string[] }).secondFactors;
+
+    expect(await secondFactors({ Origin: APP_ORIGIN })).toEqual(['passkey']);
+    expect(await secondFactors({ Referer: `${APP_ORIGIN}/account?tab=1` })).toEqual(['passkey']);
+    // Another site's page names nothing: the issuer's own origin counts, which this passkey was not made for.
+    expect(await secondFactors({ Referer: 'https://evil.example/' })).toEqual([]);
+    expect(await secondFactors({})).toEqual([]);
+  });
+
   it('PK2: only within ten minutes of signing in: a session that someone took over gives them no passkey of their own', async () => {
     const { app, cookie } = await withGrace();
     advance(11 * 60_000);

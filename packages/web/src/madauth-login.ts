@@ -1,5 +1,4 @@
-import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { live } from 'lit/directives/live.js';
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import {
   Madauth,
   currentEmailTexts,
@@ -15,8 +14,10 @@ import {
   takePendingStep,
   type SignInOptions,
 } from './madauth.js';
+import { infoIcon, passkeyIcons, rowIcons } from './icons.js';
+import { methodsViewStyles, renderMethodsView } from './methods-view.js';
 import { isBuiltInMethodId, loginMethods, type LoginMethod, type LoginMethodId } from './methods.js';
-import type { SignInMethodInfo } from './scopes/methods.js';
+import type { SignInMethodInfo, SignInMethodsOverview } from './scopes/methods.js';
 import type { NewProvider, OidcPreset, ProviderChanges, ProviderInfo, ProviderKind, Settings } from './scopes/admin.js';
 import type { ApiKeyInfo, ApiKeyScope } from './scopes/api-keys.js';
 import type { SessionInfo } from './scopes/sessions.js';
@@ -80,9 +81,6 @@ export interface PasskeyAddedDetail {
 
 /** What the user does with their app in its view: new recovery codes, a new app in its place, or removing it. */
 type AppAction = 'codes' | 'replace' | 'remove';
-
-/** From this many recovery codes left, the app's view says to get new ones. */
-const FEW_RECOVERY_CODES = 3;
 
 /** The screens of the dialog. */
 type View =
@@ -333,69 +331,6 @@ const chevronIcon = html`
   </svg>
 `;
 
-const infoIcon = html`
-  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 16v-4" />
-    <path d="M12 8h.01" />
-  </svg>
-`;
-
-/** A passkey's icons: a key and a fingerprint, side by side. */
-const passkeyIcons = html`
-  <span class="icons">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
-      <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
-    </svg>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
-      <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
-      <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
-      <path d="M2 12a10 10 0 0 1 18-6" />
-      <path d="M2 16h.01" />
-      <path d="M21.8 16c.2-2 .131-5.354 0-6" />
-      <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
-      <path d="M8.65 22c.21-.66.45-1.32.57-2" />
-      <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
-    </svg>
-  </span>
-`;
-
-/** The icon of an OpenID Connect provider's method in the list of the user's methods: no provider's logo. */
-const signInIcon = html`
-  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="m10 17 5-5-5-5" />
-    <path d="M15 12H3" />
-    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-  </svg>
-`;
-
-/** Icons of the methods in the rows: under "Other ways to sign in", and in the list of the user's methods. */
-const rowIcons: Partial<Record<LoginMethodId, TemplateResult>> = {
-  authenticator: html`
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
-      />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
-  `,
-  'email-link': html`
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  `,
-  password: html`
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3" y="11" width="18" height="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  `,
-  passkey: passkeyIcons,
-};
-
 /**
  * Modal sign-in dialog listing the login methods that are on: those whose provider was passed to
  * `Madauth.initialize` and not left out because the server doesn't offer them. Usually opened with
@@ -420,6 +355,11 @@ const rowIcons: Partial<Record<LoginMethodId, TemplateResult>> = {
  * @csspart form - Each form (sign-in, create account, code, new password, the e-mail link's, the authenticator app's, the SMS code's).
  * @csspart input - Each text field.
  * @csspart link - The text buttons, e.g. "Forgot password?".
+ * @csspart section - In the methods dialog, each section, e.g. "Sign-in methods".
+ * @csspart section-heading - A section's heading.
+ * @csspart method-row - A method's row, whether the user has the method or not.
+ * @csspart status - The status next to a row's name or a section's heading, e.g. "Configured".
+ * @csspart action - A row's button, e.g. "Add" (a `link` too).
  * @csspart qr - The QR code of the authenticator app's key (an inline SVG, dark on a white background).
  * @csspart codes - The list of recovery codes.
  * @csspart api-key - A new API key, shown once to copy.
@@ -444,11 +384,8 @@ export class MadauthLogin extends LitElement {
     smsPhone: { state: true },
     factors: { state: true },
     passwordScore: { state: true },
-    methodList: { state: true },
+    overview: { state: true },
     sessionList: { state: true },
-    secondFactors: { state: true },
-    preferredFactor: { state: true },
-    appStatus: { state: true },
     appAction: { state: true },
     apiKeyList: { state: true },
     apiKeyScopes: { state: true },
@@ -531,19 +468,18 @@ export class MadauthLogin extends LitElement {
   private smsPhone?: string;
   /** The number typed into the phone setup, for the code to the current number and for "send again". */
   private pendingPhone?: string;
-  /** What the code in the sms-code view is for: the second step, or approving a new number. */
-  private smsCodePurpose: 'signin' | 'replace' = 'signin';
+  /** What the code in the sms-code view is for: the second step, or approving a new number or the removal. */
+  private smsCodePurpose: 'signin' | 'replace' | 'remove' = 'signin';
   /** In the setup step of a sign-in: the second factors the user can set up. */
   private setupFactors?: SecondFactor[];
-  /** The signed-in user's methods, in the methods view; undefined while they load. */
-  private methodList?: SignInMethodInfo[];
+  /** The signed-in user's methods and those they can add, in the methods view; undefined while they load. */
+  private overview?: SignInMethodsOverview;
+  /** The row of the methods view whose button was used last: the focus comes back to it. */
+  private usedRow?: string;
   /** The signed-in user's sessions, under the methods; undefined while they load. */
   private sessionList?: SessionInfo[];
   /** Whether the error shown came from ending a session, whose `reauth_required` says so. */
   private sessionError = false;
-  /** The user's second factors in the order a sign-in asks for them, and the one they prefer; with the list. */
-  private secondFactors?: SecondFactor[];
-  private preferredFactor?: SecondFactor | null;
   /** The signed-in user's API keys, in the API keys view; undefined while they load. */
   private apiKeyList?: ApiKeyInfo[];
   /** The scopes the user may give a new key, in its form; undefined while they load. */
@@ -570,11 +506,9 @@ export class MadauthLogin extends LitElement {
   /** The chat app's request: its id from the page's URL, and what it asks for once looked up. */
   private consentId = '';
   private consentRequest?: ConsentRequest;
-  /** The passkey's setup or the app's was started from the methods view: it goes back there after. */
+  /** The setup of a passkey, the app or a phone was started from the methods view: it goes back there after. */
   private fromMethods = false;
-  /** The signed-in user's app, in its view: how many recovery codes are left; undefined while loading, null if it couldn't be read. */
-  private appStatus?: { recoveryCodesLeft: number } | null;
-  /** What the app's view does once the user gives a code: new recovery codes, a new app, or removing it. */
+  /** What happens to the app once the user gives a code: new recovery codes, a new app, or removing it. */
   private appAction?: AppAction;
   /** Passkeys offered in the e-mail field's autofill, while the sign-in view is shown: how to stop it, and when it has stopped. */
   private conditional?: { abort: AbortController; done: Promise<void> };
@@ -945,10 +879,9 @@ export class MadauthLogin extends LitElement {
     this.pendingPhone = undefined;
     this.smsCodePurpose = 'signin';
     this.setupFactors = undefined;
-    this.methodList = undefined;
+    this.overview = undefined;
+    this.usedRow = undefined;
     this.sessionList = undefined;
-    this.secondFactors = undefined;
-    this.preferredFactor = undefined;
     this.apiKeyList = undefined;
     this.apiKeyScopes = undefined;
     this.chosenScopes = 0;
@@ -960,7 +893,6 @@ export class MadauthLogin extends LitElement {
     this.removal = undefined;
     this.reauthThen = undefined;
     this.fromMethods = false;
-    this.appStatus = undefined;
     this.appAction = undefined;
     this.conditionalFailed = false;
     this.clearStrength();
@@ -993,7 +925,6 @@ export class MadauthLogin extends LitElement {
     if (!then || !this.dialog.open) return false;
     this.reauthThen = undefined;
     if (then === 'methods') this.backToMethods();
-    else if (then === 'authenticator-manage') this.openAppManage();
     else if (then === 'api-key-create') void this.startApiKeyCreate();
     else if (then === 'device-code') void this.startDevice();
     else if (then === 'consent') void this.startConsent();
@@ -1043,6 +974,7 @@ export class MadauthLogin extends LitElement {
     this.sessionError = false;
     this.error = { ...error, method };
     const detail: ErrorDetail = { ...error, method };
+    if (this.view === 'methods') void this.focusUsedRow();
     this.dispatchEvent(new CustomEvent('madauth-error', { detail, bubbles: true, composed: true }));
   }
 
@@ -1357,18 +1289,20 @@ export class MadauthLogin extends LitElement {
   override render() {
     const s = this.strings;
     return html`
-      <dialog part="dialog" lang=${languageOf(currentLocale())} @close=${this.onDialogClose}>
+      <dialog part="dialog" class=${this.view === 'methods' ? 'wide' : ''} lang=${languageOf(currentLocale())} @close=${this.onDialogClose}>
         <div class="panel">
-          <header>
-            <h2 tabindex="-1">${this.viewTitle}</h2>
-            <button class="close" type="button" aria-label=${s.close} @click=${() => this.dialog.close()}>
-              ${closeIcon}
-            </button>
-          </header>
-          ${this.notice
-            ? html`<p class="notice" role="status">${infoIcon}<span>${this.notice(s)}</span></p>`
-            : null}
-          ${this.error ? this.renderError(this.error) : null}
+          <div class="top">
+            <header>
+              <h2 tabindex="-1">${this.viewTitle}</h2>
+              <button class="close" type="button" aria-label=${s.close} @click=${() => this.dialog.close()}>
+                ${closeIcon}
+              </button>
+            </header>
+            ${this.notice
+              ? html`<p class="notice" role="status">${infoIcon}<span>${this.notice(s)}</span></p>`
+              : null}
+            ${this.error ? this.renderError(this.error) : null}
+          </div>
           ${this.renderView()}
           <footer part="branding" class="branding">
             ${s.by} <a href="https://madauth.com" target="_blank" rel="noopener" aria-label=${s.madauthLink}>madAuth</a>
@@ -1721,7 +1655,7 @@ export class MadauthLogin extends LitElement {
         ${this.toggleRecoveryLink()}
         ${this.setupNeedsCode ? null : this.stepAlternatives('authenticator')}
         ${this.setupNeedsCode
-          ? html`<button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>`
+          ? this.cancelLink()
           : html`<button class="link" part="link" type="button" data-action="back" @click=${() => this.goTo('signin')}>${s.backToSignIn}</button>`}
       </p>
     `;
@@ -1771,7 +1705,7 @@ export class MadauthLogin extends LitElement {
           : null}
       <p class="links">
         ${this.setupAlternatives('authenticator')}
-        <button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>
+        ${this.cancelLink()}
       </p>
     `;
   }
@@ -1875,13 +1809,15 @@ export class MadauthLogin extends LitElement {
     if (again) this.notice = (strings) => strings.smsCode.sentAgain;
   }
 
-  /** The second step after a sign-in, or the current number agreeing to be replaced. */
+  /** The second step after a sign-in, or the current number agreeing to be replaced or removed. */
   private renderSmsCode() {
     const s = this.strings;
-    const replacing = this.smsCodePurpose === 'replace';
+    const purpose = this.smsCodePurpose;
+    const changing = purpose !== 'signin';
+    const lead = { signin: s.smsCode.lead, replace: s.smsCode.replaceLead, remove: s.smsCode.removeLead }[purpose];
     const phone = this.smsPhone;
     return html`
-      <p class="lead">${phone ? (replacing ? s.smsCode.replaceLead(phone) : s.smsCode.lead(phone)) : s.smsCode.sending}</p>
+      <p class="lead">${phone ? lead(phone) : s.smsCode.sending}</p>
       <form part="form" class="sms-code" @submit=${this.onSmsVerify}>
         <div class="field">
           <label for="code">${s.code}</label>
@@ -1895,9 +1831,9 @@ export class MadauthLogin extends LitElement {
         <button class="link" part="link" type="button" data-action="resend-sms" ?disabled=${this.busy} @click=${() => this.sendSms(true)}>
           ${s.smsCode.sendAgain}
         </button>
-        ${replacing ? null : this.stepAlternatives('sms')}
-        ${replacing
-          ? html`<button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>`
+        ${changing ? null : this.stepAlternatives('sms')}
+        ${changing
+          ? this.cancelLink()
           : html`<button class="link" part="link" type="button" data-action="back" @click=${() => this.goTo('signin')}>${s.backToSignIn}</button>`}
       </p>
     `;
@@ -1928,6 +1864,13 @@ export class MadauthLogin extends LitElement {
     const code = (this.fields(e).code ?? '').replace(/\s/g, '');
     // Replacing the number: the code is for the current one, and the new one's setup starts once it agrees.
     if (this.smsCodePurpose === 'replace') return this.startSmsSetup({ phone: this.pendingPhone ?? '', code });
+    if (this.smsCodePurpose === 'remove') {
+      const removed = await this.run(() => Madauth.sms.remove({ code }));
+      if (!removed) return;
+      if (removed.isSuccess) this.backToMethods('removed');
+      else this.showError(removed.error);
+      return;
+    }
     const result = await this.run(() => Madauth.sms.verify({ code }));
     if (!result) return;
     if (!result.isSuccess && result.error.code === 'challenge_expired') {
@@ -1958,7 +1901,7 @@ export class MadauthLogin extends LitElement {
       </form>
       <p class="links">
         ${this.setupAlternatives('sms')}
-        <button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>
+        ${this.cancelLink()}
       </p>
     `;
   }
@@ -2021,7 +1964,7 @@ export class MadauthLogin extends LitElement {
       <p class="links">
         <button class="link" part="link" type="button" data-action="resend-sms" ?disabled=${this.busy}
           @click=${() => this.startSmsSetup({ phone: this.pendingPhone ?? '' })}>${s.smsCode.sendAgain}</button>
-        <button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>
+        ${this.cancelLink()}
       </p>
     `;
   }
@@ -2041,6 +1984,10 @@ export class MadauthLogin extends LitElement {
     }
     const detail: SmsEnabledDetail = { phone: this.smsPhone ?? '' };
     this.dispatchEvent(new CustomEvent('madauth-sms-enabled', { detail, bubbles: true, composed: true }));
+    if (this.fromMethods) {
+      this.backToMethods('saved');
+      return;
+    }
     this.dialog.returnValue = 'done';
     if (this.dialog.open) this.dialog.close('done');
   }
@@ -2145,9 +2092,7 @@ export class MadauthLogin extends LitElement {
       </form>
       <p class="links">
         ${this.setupAlternatives('passkey')}
-        ${this.fromMethods
-          ? html`<button class="link" part="link" type="button" data-action="back-to-methods" @click=${() => this.backToMethods()}>${s.cancel}</button>`
-          : html`<button class="link" part="link" type="button" data-action="cancel" @click=${() => this.dialog.close()}>${s.cancel}</button>`}
+        ${this.cancelLink()}
       </p>
     `;
   }
@@ -2181,7 +2126,9 @@ export class MadauthLogin extends LitElement {
 
   /** Changing a method needs a recent sign-in: to the sign-in view, and back to this view after. */
   private signInAgain(): void {
-    this.reauthThen = isChangeView(this.view) ? this.view : undefined;
+    // The removal of the phone starts over: the sign-in may use the code view for its own second step.
+    if (this.view === 'sms-code' && this.smsCodePurpose === 'remove') this.reauthThen = 'methods';
+    else this.reauthThen = isChangeView(this.view) ? this.view : undefined;
     this.goTo('signin');
   }
 
@@ -2194,16 +2141,31 @@ export class MadauthLogin extends LitElement {
     void this.loadMethods();
   }
 
-  /** Loads the user's methods into the list, and their sessions into theirs. */
+  /** Loads the user's methods into the view, and their sessions, then puts the focus back on the row used last. */
   private async loadMethods(): Promise<void> {
-    const [result] = await Promise.all([Madauth.methods.list(), this.loadSessions()]);
+    const [result] = await Promise.all([Madauth.methods.overview(), this.loadSessions()]);
     if (!result.isSuccess) {
       this.showError(result.error);
       return;
     }
-    this.methodList = result.methods;
-    this.secondFactors = result.secondFactors;
-    this.preferredFactor = result.preferredSecondFactor;
+    this.overview = result;
+    await this.focusUsedRow();
+    this.usedRow = undefined;
+  }
+
+  /**
+   * Puts the focus back on the row of the methods view whose button was used: the button was disabled meanwhile, or
+   * another view was shown. After an error that asks to sign in again, on the button that does.
+   */
+  private async focusUsedRow(): Promise<void> {
+    await this.updateComplete;
+    if (!this.usedRow || this.view !== 'methods' || !this.dialog.open) return;
+    const row = [...this.renderRoot.querySelectorAll<HTMLElement>('[data-row]')].find(({ dataset }) => dataset.row === this.usedRow);
+    // Never on "Remove", which may be where "Add" was: a second key press would undo what the first one did.
+    const control = this.renderRoot.querySelector<HTMLElement>('[data-action="sign-in-again"]') ?? row?.querySelector<HTMLElement>('button:not([data-action^="remove"]), select');
+    (control ?? row ?? this.renderRoot.querySelector<HTMLElement>('h2'))?.focus();
+    // The notice above may have moved a row that kept the focus.
+    row?.scrollIntoView({ block: 'nearest' });
   }
 
   /** Loads the user's sessions; a server without them (before madAuth 0.7.5) shows no section. */
@@ -2217,43 +2179,6 @@ export class MadauthLogin extends LitElement {
     return new Date(ms).toLocaleString(currentLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
-  /** The sessions at the bottom of the methods view: the current one marked, the others each with a button that ends it. */
-  private renderSessions() {
-    const list = this.sessionList;
-    if (!list?.length) return null;
-    const v = this.strings.methodsView.sessions;
-    const others = list.filter((session) => !session.current);
-    return html`
-      <section class="sessions">
-        <h3>${v.heading}</h3>
-        <p class="hint">${v.lead}</p>
-        <ul class="method-list">
-          ${list.map((session) => {
-            const device = v.device(session.browser, session.os);
-            const details = [session.current ? v.current : undefined, session.ip ?? undefined, v.lastActive(this.dateTime(session.lastActiveAt))].filter(Boolean);
-            return html`
-              <li class="method session" part="session" data-session=${session.id} ?data-current=${session.current}>
-                <span class="method-text">
-                  <span class="label">${device}</span>
-                  <span class="hint">${details.join(' · ')}</span>
-                </span>
-                ${session.current
-                  ? null
-                  : html`<button class="link" part="link" type="button" data-action="end-session" aria-label=${v.endLabel(device)} ?disabled=${this.busy}
-                      @click=${() => this.onEndSession(session)}>${v.end}</button>`}
-              </li>
-            `;
-          })}
-        </ul>
-        ${others.length > 1
-          ? html`<p class="links">
-              <button class="link" part="link" type="button" data-action="end-other-sessions" ?disabled=${this.busy} @click=${() => this.onEndOtherSessions()}>${v.endOthers}</button>
-            </p>`
-          : null}
-      </section>
-    `;
-  }
-
   private async onEndSession(session: SessionInfo): Promise<void> {
     const result = await this.run(() => Madauth.sessions.end(session.id));
     if (!result) return;
@@ -2264,7 +2189,8 @@ export class MadauthLogin extends LitElement {
       return;
     }
     this.notice = (strings) => strings.methodsView.sessions.ended;
-    void this.loadSessions();
+    await this.loadSessions();
+    await this.focusUsedRow();
   }
 
   private async onEndOtherSessions(): Promise<void> {
@@ -2277,30 +2203,11 @@ export class MadauthLogin extends LitElement {
     }
     const { ended } = result;
     this.notice = (strings) => strings.methodsView.sessions.othersEnded(ended);
-    void this.loadSessions();
+    await this.loadSessions();
+    await this.focusUsedRow();
   }
 
-  /** The second factors the user has, when there is a choice: which one a sign-in asks for first. */
-  private renderPreferredFactor() {
-    const factors = this.secondFactors ?? [];
-    if (factors.length < 2) return null;
-    const v = this.strings.methodsView;
-    // Without a preference, the first in the usual order is the one asked for: it is what the select shows. The
-    // options are reused when the order changes, and the user's choice is in the DOM: `live` sets each anew.
-    const current = this.preferredFactor ?? factors[0];
-    return html`
-      <div class="field preferred-factor">
-        <label for="preferred-factor">${v.askFirst}</label>
-        <select part="input" id="preferred-factor" name="preferredFactor" ?disabled=${this.busy} @change=${this.onPreferredFactor}>
-          ${factors.map((factor) => html`<option value=${factor} .selected=${live(factor === current)}>${v.factors[factor]}</option>`)}
-        </select>
-        <p class="hint">${v.askFirstHint}</p>
-      </div>
-    `;
-  }
-
-  private async onPreferredFactor(e: Event): Promise<void> {
-    const factor = (e.target as HTMLSelectElement).value as SecondFactor;
+  private async onPreferredFactor(factor: SecondFactor): Promise<void> {
     const result = await this.run(() => Madauth.secondFactor.setPreferred(factor));
     if (!result) return;
     if (!result.isSuccess) {
@@ -2319,121 +2226,83 @@ export class MadauthLogin extends LitElement {
 
   private renderMethods() {
     const s = this.strings;
-    const v = s.methodsView;
-    const list = this.methodList;
-    const has = (method: LoginMethodId) => !!list?.some((m) => m.method === method);
-    // The last method that signs the user in can't go (the server refuses it): no button for it.
-    const signsIn = list?.filter((m) => m.signIn) ?? [];
-    const lastWayIn = (m: SignInMethodInfo) => m.signIn && signsIn.length === 1;
-    // The providers the user can connect, each with its button.
-    const connectable = ['google', 'github', ...providerMethods()].filter((method) => providerFor(method)?.renderButton && !has(method));
-    const labelOf = (method: LoginMethodId) => (isBuiltInMethodId(method) ? v.labels[method] : nameOfMethod(method, s));
-    const address = Madauth.currentUser?.email;
     return html`
-      <p class="lead">${v.lead}</p>
-      ${address
-        ? html`
-            <ul class="method-list address">
-              <li class="method" data-address>
-                ${rowIcons['email-link'] ?? null}
-                <span class="method-text">
-                  <span class="label">${v.address}</span>
-                  <span class="hint">${address}</span>
-                </span>
-                ${Madauth.email.changeable
-                  ? html`<button class="link" part="link" type="button" data-action="change-email" aria-label=${v.changeAddressLabel} ?disabled=${this.busy}
-                      @click=${() => this.goTo('change-email')}>${v.change}</button>`
-                  : null}
-              </li>
-            </ul>
-          `
-        : null}
-      ${list
-        ? html`
-            <ul class="method-list">
-              ${list.map((m) => {
-                const label = m.method === 'passkey' && m.name ? m.name : labelOf(m.method);
-                const details = [
-                  m.method === 'passkey' ? v.labels.passkey : m.email,
-                  m.method === 'passkey' ? (m.lastUsedAt ? v.lastUsed(this.date(m.lastUsedAt)) : v.neverUsed) : undefined,
-                  m.signIn ? undefined : v.secondFactorOnly,
-                ].filter(Boolean);
-                return html`
-                  <li class="method" data-method=${m.method}>
-                    ${rowIcons[m.method] ?? (isBuiltInMethodId(m.method) ? null : signInIcon)}
-                    <span class="method-text">
-                      <span class="label">${label}</span>
-                      ${details.length ? html`<span class="hint">${details.join(' · ')}</span>` : null}
-                    </span>
-                    ${m.method === 'authenticator' && Madauth.authenticator.policy
-                      ? html`<button class="link" part="link" type="button" data-action="manage-app" aria-label=${v.manageLabel(label)} ?disabled=${this.busy}
-                          @click=${() => this.openAppManage()}>${v.manage}</button>`
-                      : null}
-                    ${m.method === 'password' && providerFor('password') && Madauth.password.policy
-                      ? html`<button class="link" part="link" type="button" data-action="change-password" ?disabled=${this.busy}
-                          @click=${() => this.goTo('change-password')}>${v.change}</button>`
-                      : null}
-                    ${m.removable && !lastWayIn(m)
-                      ? html`<button class="link" part="link" type="button" data-action="remove" aria-label=${v.removeLabel(label)} ?disabled=${this.busy}
-                          @click=${() => this.onRemove(m)}>${v.remove}</button>`
-                      : null}
-                  </li>
-                `;
-              })}
-            </ul>
-            ${this.renderPreferredFactor()}
-          `
-        : html`<p class="hint" role="status">${v.loading}</p>`}
-      ${list
-        ? html`
-            <section class="others">
-              <h3>${v.add}</h3>
-              <ul>
-                ${Madauth.passkey.available
-                  ? html`<li>${this.addRow('passkey', v.addPasskey, () => {
-                      this.fromMethods = true;
-                      this.goTo('passkey-setup');
-                    })}</li>`
-                  : null}
-                ${providerFor('password') && Madauth.password.policy && !has('password')
-                  ? html`<li>${this.addRow('password', v.addPassword, () => this.goTo('add-password'))}</li>`
-                  : null}
-                ${providerFor('email-link') && Madauth.emailLink.policy && !has('email-link')
-                  ? html`<li>${this.addRow('email-link', v.addEmailLink, () => this.onAddEmailLink())}</li>`
-                  : null}
-                ${Madauth.authenticator.policy && !has('authenticator')
-                  ? html`<li>${this.addRow('authenticator', v.addApp, () => {
-                      this.fromMethods = true;
-                      this.setupForSignIn = false;
-                      this.goTo('authenticator-setup');
-                      void this.startSetup();
-                    })}</li>`
-                  : null}
-              </ul>
-              ${connectable.length
-                ? html`<div class="buttons">
-                    ${connectable.map((m) => html`<div class="button-slot ${m}-slot" data-button=${m} data-purpose="link" title=${s.connect(nameOfMethod(m, s))}></div>`)}
-                  </div>`
-                : null}
-            </section>
-            ${this.renderSessions()}
-          `
-        : null}
+      ${renderMethodsView({
+        strings: s,
+        address: Madauth.currentUser?.email,
+        addressChangeable: Madauth.email.changeable,
+        overview: this.overview,
+        sessions: this.sessionList,
+        busy: this.busy,
+        passwordChangeable: !!Madauth.password.policy,
+        appManageable: !!Madauth.authenticator.policy,
+        nameOf: (method) => nameOfMethod(method, s),
+        brandOf: (method) => providerFor(method)?.brand,
+        hasOwnButton: (method) => !providerFor(method)?.redirect,
+        date: (ms) => this.date(ms),
+        dateTime: (ms) => this.dateTime(ms),
+        actions: {
+          changeEmail: () => this.goTo('change-email'),
+          add: (method) => this.onAdd(method),
+          connect: (method) => void this.onConnect(method),
+          changePassword: () => this.goTo('change-password'),
+          manageApp: () => this.openAppManage(),
+          changePhone: () => this.onAdd('sms'),
+          removePhone: () => void this.onRemovePhone(),
+          remove: (entry) => void this.onRemove(entry),
+          newRecoveryCodes: () => this.startAppAction('codes'),
+          prefer: (factor) => void this.onPreferredFactor(factor),
+          endSession: (session) => void this.onEndSession(session),
+          endOtherSessions: () => void this.onEndOtherSessions(),
+          used: (row) => (this.usedRow = row),
+        },
+      })}
       <p class="links">
-        <button class="link" part="link" type="button" data-action="done" @click=${() => this.dialog.close()}>${v.done}</button>
+        <button class="link" part="link" type="button" data-action="done" @click=${() => this.dialog.close()}>${s.methodsView.done}</button>
       </p>
     `;
   }
 
-  /** A row of the "Add a sign-in method" list. */
-  private addRow(method: LoginMethodId, label: string, onClick: () => void) {
-    return html`
-      <button part="method" class="row" type="button" data-add=${method} ?disabled=${this.busy} @click=${onClick}>
-        ${rowIcons[method] ?? null}
-        <span class="label">${label}</span>
-        ${chevronIcon}
-      </button>
-    `;
+  /** "Add" on a row: the method's setup, which comes back to the methods. */
+  private onAdd(method: LoginMethodId | SecondFactor): void {
+    if (method === 'email-link') {
+      void this.onAddEmailLink();
+      return;
+    }
+    if (method === 'password') {
+      this.goTo('add-password');
+      return;
+    }
+    this.fromMethods = true;
+    this.setupForSignIn = false;
+    if (method === 'passkey') this.goTo('passkey-setup');
+    else if (method === 'sms') {
+      this.pendingPhone = undefined;
+      this.goTo('sms-setup');
+    } else {
+      this.goTo('authenticator-setup');
+      void this.startSetup();
+    }
+  }
+
+  /** "Connect" on a provider's row: the browser goes to the provider and comes back to the page. */
+  private async onConnect(method: LoginMethodId): Promise<void> {
+    const result = await this.run(() => Madauth.provider(method).signIn({ purpose: 'link' }));
+    if (result && !result.isSuccess) this.showError(result.error);
+  }
+
+  /** Removing the phone takes a code sent to it, which starts right after signing in. */
+  private async onRemovePhone(): Promise<void> {
+    const result = await this.run(() => Madauth.sms.send());
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.showError(result.error);
+      return;
+    }
+    this.fromMethods = true;
+    this.smsCodePurpose = 'remove';
+    this.smsPhone = result.phone;
+    this.goTo('sms-code');
   }
 
   private async onRemove(m: SignInMethodInfo): Promise<void> {
@@ -2465,44 +2334,19 @@ export class MadauthLogin extends LitElement {
     this.backToMethods('added');
   }
 
-  /** The app's view, with how many recovery codes are left, loaded anew. */
   private openAppManage(): void {
-    this.appStatus = undefined;
     this.appAction = undefined;
     this.goTo('authenticator-manage');
-    void this.loadAppStatus();
   }
 
-  private async loadAppStatus(): Promise<void> {
-    const result = await Madauth.authenticator.status();
-    // The user moved on meanwhile: the answer is for a view that is gone.
-    if (this.view !== 'authenticator-manage') return;
-    if (!result.isSuccess) {
-      this.appStatus = null;
-      this.showError(result.error, 'authenticator');
-      return;
-    }
-    this.appStatus = { recoveryCodesLeft: result.recoveryCodesLeft };
-  }
-
-  /** The signed-in user's app: the recovery codes left, and what they can do with it. Each action asks for a code first. */
+  /** The signed-in user's app: a new one in its place, or removing it. Each asks for a code first. */
   private renderAppManage() {
     const s = this.strings;
     const v = s.appManage;
-    const status = this.appStatus;
-    const left = status?.recoveryCodesLeft;
-    const actions: AppAction[] = ['codes', 'replace', 'remove'];
     return html`
       <p class="lead">${v.lead}</p>
-      ${status === undefined
-        ? html`<p class="hint" role="status">${s.methodsView.loading}</p>`
-        : left === undefined
-          ? null
-          : left <= FEW_RECOVERY_CODES
-            ? html`<p class="notice" part="warning" data-codes-left=${left}>${infoIcon}<span>${v.fewCodesLeft(left)}</span></p>`
-            : html`<p class="hint" data-codes-left=${left}>${v.codesLeft(left)}</p>`}
       <ul class="app-actions">
-        ${actions.map(
+        ${(['replace', 'remove'] as const).map(
           (action) => html`
             <li>
               <button part="method" class="row" type="button" data-action=${`app-${action}`} ?disabled=${this.busy} @click=${() => this.startAppAction(action)}>
@@ -2534,7 +2378,7 @@ export class MadauthLogin extends LitElement {
       ${this.codeForm('authenticator-confirm', this.onAppAction, s.appManage.actions[action])}
       <p class="links">
         ${this.toggleRecoveryLink()}
-        <button class="link" part="link" type="button" data-action="back-to-app" @click=${() => this.openAppManage()}>${s.back}</button>
+        <button class="link" part="link" type="button" data-action="back" @click=${() => (action === 'codes' ? this.backToMethods() : this.openAppManage())}>${s.back}</button>
       </p>
     `;
   }
@@ -3660,6 +3504,13 @@ export class MadauthLogin extends LitElement {
     return html`<button class="link question" part="link" type="button" data-action=${action} @click=${onClick}>${text.question} <span>${text.action}</span></button>`;
   }
 
+  /** "Cancel" of a setup: back to the methods it was started from, or closes the dialog. */
+  private cancelLink() {
+    const back = this.fromMethods;
+    return html`<button class="link" part="link" type="button" data-action=${back ? 'back-to-methods' : 'cancel'}
+      @click=${() => (back ? this.backToMethods() : this.dialog.close())}>${this.strings.cancel}</button>`;
+  }
+
   private backLink() {
     return html`
       <p class="links">
@@ -3686,7 +3537,7 @@ export class MadauthLogin extends LitElement {
     `;
   }
 
-  static override styles = css`
+  static override styles = [css`
     :host {
       /* Follows the user's preference; a page can force a theme by setting color-scheme on the element. */
       color-scheme: light dark;
@@ -3763,6 +3614,26 @@ export class MadauthLogin extends LitElement {
     button:focus-visible {
       outline: 2px solid var(--_text);
       outline-offset: 2px;
+    }
+
+    /* The methods view is long: wider, with its heading and what went wrong in sight while it scrolls. */
+    dialog.wide {
+      width: min(560px, calc(100vw - 32px));
+      scroll-padding: 120px 0 24px;
+    }
+
+    .top {
+      display: grid;
+      gap: 20px;
+    }
+
+    .wide .top {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      margin: -32px -32px 0;
+      padding: 32px 32px 12px;
+      background: var(--_surface);
     }
 
     header {
@@ -3882,7 +3753,7 @@ export class MadauthLogin extends LitElement {
     }
 
     /* In a list with a passkey's two icons, every other row's icon takes as much room, so the labels line up. */
-    ul:has(.icons) :is(.row, .method) > .icon:not(.chevron) {
+    ul:has(.icons) .row > .icon:not(.chevron) {
       margin-inline-end: calc(var(--_icon-size) + var(--_icon-gap));
     }
 
@@ -4248,33 +4119,8 @@ export class MadauthLogin extends LitElement {
       color: inherit;
     }
 
-    .method-list,
-    .app-actions,
-    .preferred-factor {
+    .app-actions {
       margin: 0 0 16px;
-    }
-    .method {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-height: calc(var(--_control-height) + 4px);
-      padding: 6px 12px 6px 14px;
-    }
-    .method .icon {
-      flex: none;
-      color: var(--_muted);
-    }
-    .method-text {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .method-text .hint {
-      margin: 0;
-    }
-    .method .link {
-      margin: 0;
     }
 
     .qr {
@@ -4321,6 +4167,10 @@ export class MadauthLogin extends LitElement {
         top: 16px;
         right: 12px;
       }
+      .wide .top {
+        margin: -24px -24px 0;
+        padding: 24px 24px 12px;
+      }
       .panel {
         padding: 24px;
         /* 16px text keeps iOS from zooming into a focused field. */
@@ -4331,7 +4181,7 @@ export class MadauthLogin extends LitElement {
         font-size: 0.875rem;
       }
     }
-  `;
+  `, methodsViewStyles];
 }
 
 declare global {

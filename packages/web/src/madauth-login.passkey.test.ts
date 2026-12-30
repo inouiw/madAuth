@@ -53,6 +53,9 @@ async function click(selector: string): Promise<void> {
   await settle();
 }
 
+/** The sign-in methods the user has, as the methods view lists them. */
+const configured = () => $$('.method[data-method][data-configured="true"]').map((li) => li.dataset.method);
+
 const credentials = { email: 'grace@example.com', password: 'correct horse battery' };
 const providers = (): SignInProvider[] => [new Password(), new Authenticator(), new EmailLink(), new Passkey()];
 
@@ -200,31 +203,30 @@ describe('<madauth-login> and passkeys', () => {
     const result = Madauth.showManageSignInMethodsDialog();
     await settle();
 
-    expect(text('h2')).toBe('Sign-in methods');
-    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'passkey']);
-    expect(text('.method[data-method="passkey"] .label')).toBe('Laptop');
+    expect(text('h2')).toBe('Sign-in and security');
+    expect(configured()).toEqual(['password', 'passkey']);
+    expect(text('[data-passkey="acc_1"] .label')).toBe('Laptop');
     // The key and the fingerprint, as on the sign-in view's button.
     expect($$('.method[data-method="passkey"] .icons svg')).toHaveLength(2);
-    expect($$('[data-add="passkey"] .icons svg')).toHaveLength(2);
     // A password is there already: it is not offered.
     expect($('[data-add="password"]')).toBeNull();
 
     await click('.method[data-method="passkey"] [data-action="remove"]');
-    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password']);
+    expect(configured()).toEqual(['password']);
     expect(text('.notice')).toBe('Removed.');
     // The password is her last way in now: it has no button to remove it.
     expect($('.method[data-method="password"] [data-action="remove"]')).toBeNull();
 
     await click('[data-add="email-link"]');
-    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'email-link']);
+    expect(configured()).toEqual(['password', 'email-link']);
     expect($('[data-add="email-link"]')).toBeNull();
 
     await click('[data-add="passkey"]');
     expect(text('h2')).toBe('Create a passkey');
     await submit('passkey-setup');
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('Added.');
-    expect($$('.method[data-method]').map((li) => li.dataset.method)).toEqual(['password', 'email-link', 'passkey']);
+    expect(configured()).toEqual(['password', 'email-link', 'passkey']);
 
     await click('[data-action="done"]');
     expect(await result).toEqual({ isSuccess: true });
@@ -243,7 +245,7 @@ describe('<madauth-login> and passkeys', () => {
     fill({ password: 'adas own password!' });
     await submit('add-password');
 
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(server.accounts.get('ada@example.com')).toMatchObject({ password: 'adas own password!' });
   });
 
@@ -251,6 +253,8 @@ describe('<madauth-login> and passkeys', () => {
     const server = passkeyServer();
     server.user = { id: 'usr_grace', email: 'grace@example.com', name: 'Grace Hopper' };
     server.passkeys.set('cred-1', { email: 'grace@example.com', id: 'acc_1', name: 'Laptop' });
+    server.methods.authenticator = true;
+    server.policy.password = 'optional';
     // Like the change of the password, it takes no recent sign-in.
     server.staleSignIn = true;
     await Madauth.initialize({ serverUrl: SERVER, providers: providers() });
@@ -276,7 +280,8 @@ describe('<madauth-login> and passkeys', () => {
     expect(text('.notice')).toBe('Saved.');
     expect(server.preferredFactors.get('grace@example.com')).toBe('authenticator');
     expect(select().value).toBe('authenticator');
-    expect([...select().options].map((o) => o.value)).toEqual(['authenticator', 'passkey']);
+    // The choice is selected; the options keep their places.
+    expect([...select().options].map((o) => o.value)).toEqual(['passkey', 'authenticator']);
   });
 
   it('DP16: a password user changes it from the list, with the current one', async () => {
@@ -302,7 +307,7 @@ describe('<madauth-login> and passkeys', () => {
     fill({ current: 'correct horse battery', password: 'a brand new password' });
     await submit('change-password');
 
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('Password changed. You are signed out on your other devices.');
     expect(server.accounts.get('grace@example.com')).toMatchObject({ password: 'a brand new password' });
   });
@@ -417,7 +422,7 @@ describe('<madauth-login> and passkeys', () => {
     await submit('authenticator-setup');
     await click('[data-action="saved"]');
 
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(resolved).toBe(false);
     await click('[data-action="done"]');
     expect(await result).toEqual({ isSuccess: true });

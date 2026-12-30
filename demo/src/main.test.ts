@@ -422,7 +422,7 @@ describe('demo page', () => {
 
     button.click();
     const dialog = () => document.querySelector('madauth-login')?.shadowRoot;
-    await expect.poll(() => dialog()?.querySelector('h2')?.textContent).toBe('Sign-in methods');
+    await expect.poll(() => dialog()?.querySelector('h2')?.textContent).toBe('Sign-in and security');
     await expect.poll(() => dialog()!.querySelector('[data-action="done"]')).not.toBeNull();
     dialog()!.querySelector<HTMLButtonElement>('[data-action="done"]')!.click();
     // Below the button, not in the authenticator app's box.

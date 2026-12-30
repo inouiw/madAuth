@@ -1,5 +1,6 @@
 import { cancel, disableAutoSelect, isFedcmSupported, loadGis, renderButton, revoke, signIn, type CredentialResult } from '@madauth/google-identity';
 import { fail, ok, type MadauthUser, type Result } from '../result.js';
+import { GOOGLE_BRAND } from './google-redirect.js';
 import type { ButtonOptions, DeletedAccount, ProviderContext, SignInProvider } from './provider.js';
 
 export interface GoogleFedcmOptions {
@@ -19,6 +20,7 @@ interface ButtonMount extends ButtonOptions {
  */
 export class GoogleFedcm implements SignInProvider {
   readonly method = 'google' as const;
+  readonly brand = GOOGLE_BRAND;
   readonly #autoPrompt: boolean;
   #ctx?: ProviderContext;
   /** The rendered button, if any; only the latest one gets results. */

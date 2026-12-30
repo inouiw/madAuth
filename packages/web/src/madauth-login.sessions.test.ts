@@ -112,7 +112,7 @@ describe('<madauth-login> and the sessions', () => {
     $<HTMLFormElement>('form.signin')!.requestSubmit();
     await settle();
 
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     await click('[data-action="end-other-sessions"]');
     expect(text('.notice')).toBe('2 other sessions ended.');
     expect($$('.session').map((li) => li.dataset.session)).toEqual(['ses_here']);

@@ -2,6 +2,19 @@
 
 How a user gets more than one way to sign in, and loses one, for app developers and for whoever runs the server. Each section links to the code that implements it. The tests that check these rules mention this file, so update it when you change them. Which methods the server offers, and which of them sign in on their own, is the [sign-in policy](server.md#sign-in-methods).
 
+## The methods dialog
+
+`Madauth.showManageSignInMethodsDialog()` shows a row for every method, whether the user has it or not, with its status and what they can do:
+
+- **Sign-in methods:** the address, and each method that signs in here. A method an admin switched off has no row, unless the user has it: then the row says that it doesn't sign in at the moment, and offers to remove it. The last way in has no "Remove".
+- **Second factors,** only when the policy of a sign-in method asks for one: a passkey, the authenticator app and SMS codes, with a badge that says "Required" (a method the user has always asks for one), "Enabled" (the user has one) or "Off". A passkey or the app that signs in on its own as well is managed in the first section, and counts here too. With more than one, the user picks the one to be asked for first.
+- **Recovery,** for a user with the app: the recovery codes left, a warning from 3 on, and new ones.
+- **Sessions:** see [Sessions](server.md#sessions).
+
+`Madauth.methods.overview()` returns the same for a page of your own: see [Building your own login screen](custom-ui.md#a-users-sign-in-methods-madauthmethods).
+
+Code: [`methods-view.ts`](../packages/web/src/methods-view.ts), `overview` in [`scopes/methods.ts`](../packages/web/src/scopes/methods.ts).
+
 ## Signing up with one, adding more
 
 A user signs up with one method: a password, Google, GitHub, Microsoft, Apple, Facebook, X, an OpenID Connect provider, the e-mail link, the authenticator app, or a passkey (the app and a passkey alone confirm the address by e-mail first, see [Signing up with a passkey](passkey-security.md#signing-up-with-a-passkey)). While signed in, they can add more: a passkey, a password, the e-mail link, Google, GitHub, Microsoft, an OpenID Connect provider, the app. Each of them then signs the user in, as long as the admin allows the method as a sign-in method (`allowAsSignInMethod`). A user with a password and a passkey can sign in with either; one with Google and the app (allowed on its own) with either.
@@ -34,7 +47,7 @@ Code: `recentUser` in [`routes/helpers.ts`](../packages/server/src/routes/helper
 
 ## Google, GitHub and OpenID Connect providers
 
-A signed-in user adds Google, GitHub, Microsoft, Apple, Facebook, X or an OpenID Connect provider through the provider's own sign-in (also an account whose address the provider doesn't vouch for, or one without an address: the signed-in user is the proof, and the address is only noted): the button with `purpose: 'link'` (the dialog's "Connect …"). With One Tap / FedCM, the browser gets an ID token and `POST /auth/providers/google/link` adds it; with the redirect flows, `/start?link=1` remembers the user in the flow's state, the callback checks that the same user is still signed in at that browser, adds the account and returns with `#madauth_linked=google`. The provider's account may have another address than the user: it signs in by its own id (`sub`, GitHub's user id, Microsoft's tenant and object id), and its address is noted on the account (`email` in `GET /auth/methods`). An account that signs in another user stays theirs (`409 account_taken`).
+A signed-in user adds Google, GitHub, Microsoft, Apple, Facebook, X or an OpenID Connect provider through the provider's own sign-in (also an account whose address the provider doesn't vouch for, or one without an address: the signed-in user is the proof, and the address is only noted): the button with `purpose: 'link'` (in the dialog, "Connect" on the provider's row). With One Tap / FedCM, the browser gets an ID token and `POST /auth/providers/google/link` adds it; with the redirect flows, `/start?link=1` remembers the user in the flow's state, the callback checks that the same user is still signed in at that browser, adds the account and returns with `#madauth_linked=google`. The provider's account may have another address than the user: it signs in by its own id (`sub`, GitHub's user id, Microsoft's tenant and object id), and its address is noted on the account (`email` in `GET /auth/methods`). An account that signs in another user stays theirs (`409 account_taken`).
 
 Removing GitHub takes its authorization back at GitHub, with the token kept from its last sign-in, as deleting the account does; removing Apple gives the refresh token back to Apple the same way (see [Apple security](apple-security.md#giving-the-authorization-back)). Removing Google leaves the app among the user's connected apps at Google.
 

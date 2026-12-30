@@ -657,9 +657,9 @@ export const Madauth = {
   },
 
   /**
-   * Opens the dialog on the signed-in user's sign-in methods: which they have, with buttons to add another
-   * (a passkey, a password, Google, GitHub, the e-mail link, the authenticator app, as the server offers them)
-   * and to remove one. Resolves when the dialog is closed. Changing a method takes a sign-in within the last
+   * Opens the dialog on the signed-in user's sign-in methods, second factors, recovery codes and sessions: a row
+   * for each one the server offers, whether the user has it or not, with buttons to add, change or remove it.
+   * Resolves when the dialog is closed. Changing a method takes a sign-in within the last
    * two minutes: the dialog asks the user to sign in again when needed. Fails with `no_session` when nobody is
    * signed in. With `ui: 'custom'` use `Madauth.methods` and the methods' own calls.
    */

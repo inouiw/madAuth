@@ -5,6 +5,7 @@ import { qrSvg } from '../qr.js';
 import { fail, ok, type MadauthUser, type Result } from '../result.js';
 import { serverCalls, type Core } from './core.js';
 import { currentPage, emailConfirmation, signedIn, type SendEmailOptions } from './email.js';
+import { secondFactorPolicies } from './second-factor.js';
 
 /** A code from the authenticator app, or one of the recovery codes. */
 export type CodeOptions = { code: string } | { recoveryCode: string };
@@ -187,16 +188,7 @@ export function createAuthenticatorApi(core: Core): AuthenticatorApi {
     get policy() {
       const config = core.config();
       if (!config?.authenticator) return null;
-      const secondFactorFor: AuthenticatorPolicy['secondFactorFor'] = [];
-      if (config.google && config.google.secondFactor !== 'none') secondFactorFor.push('google');
-      if (config.github && config.github.secondFactor !== 'none') secondFactorFor.push('github');
-      for (const provider of config.providers ?? []) {
-        // Google's and GitHub's policies are above; every other provider's (Microsoft, Apple, Facebook, X, OpenID Connect) is here.
-        if (provider.kind !== 'google' && provider.kind !== 'github' && provider.secondFactor && provider.secondFactor !== 'none') secondFactorFor.push(provider.id);
-      }
-      if (config.password && config.password.secondFactor !== 'none') secondFactorFor.push('password');
-      if (config.emailLink && config.emailLink.secondFactor !== 'none') secondFactorFor.push('email-link');
-      if (config.passkey?.signIn && config.passkey.secondFactor !== 'none') secondFactorFor.push('passkey');
+      const secondFactorFor = secondFactorPolicies(config).map(({ method }) => method);
       return { signIn: config.authenticator.signIn, signUp: config.authenticator.signUp, secondFactorFor };
     },
   };
