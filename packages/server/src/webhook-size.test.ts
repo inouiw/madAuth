@@ -8,7 +8,7 @@ import { MAX_IP_LENGTH, normalizeIp, parseUserAgent } from './device.js';
 import { MAX_RAW_MESSAGE } from './aws-kms.js';
 import { MAX_CLAIMS_BYTES, parseClaims } from './claims.js';
 import { isValidEmail } from './password.js';
-import { loadConfig } from './config.js';
+import { loadConfig } from './load-config.js';
 import { MAX_PROVIDERS, Providers, parseProviderFields } from './providers.js';
 import { MAX_REDIRECT_BYTES } from './routes/helpers.js';
 import { METHODS, Settings } from './settings.js';

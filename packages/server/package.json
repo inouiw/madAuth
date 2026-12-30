@@ -1,7 +1,7 @@
 {
   "name": "@madauth/server",
   "version": "0.7.16",
-  "description": "madAuth server: Google, GitHub, OpenID Connect, e-mail & password, e-mail link, passkey, authenticator-app and SMS-code sign-in with madAuth sessions, for Node, Docker, AWS Lambda and Azure Functions.",
+  "description": "madAuth server: Google, GitHub, OpenID Connect, e-mail & password, e-mail link, passkey, authenticator-app and SMS-code sign-in with madAuth sessions, for Node, Docker, AWS Lambda, Azure Functions and Cloudflare Workers.",
   "license": "MIT",
   "author": "David Neuy",
   "homepage": "https://github.com/inouiw/madAuth#readme",
@@ -29,6 +29,8 @@
     "hono",
     "aws-lambda",
     "azure-functions",
+    "cloudflare-workers",
+    "cloudflare-d1",
     "dynamodb",
     "postgres",
     "mysql",
@@ -67,6 +69,10 @@
       "types": "./dist/store/mysql.d.ts",
       "import": "./dist/mysql.js"
     },
+    "./d1": {
+      "types": "./dist/store/d1.d.ts",
+      "import": "./dist/d1.js"
+    },
     "./aws-kms": {
       "types": "./dist/kms.d.ts",
       "import": "./dist/aws-kms.js"
@@ -90,6 +96,10 @@
     "./azure": {
       "types": "./dist/entry/azure.d.ts",
       "import": "./dist/entry/azure.js"
+    },
+    "./cloudflare": {
+      "types": "./dist/entry/cloudflare.d.ts",
+      "import": "./dist/entry/cloudflare.js"
     }
   },
   "bin": {
@@ -163,7 +173,8 @@
     "tsup": "^8.5.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "wrangler": "^4.177.0"
   },
   "publishConfig": {
     "access": "public"

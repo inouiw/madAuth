@@ -7,9 +7,10 @@ How to work on madAuth itself: run the server, the demo and the webhook receiver
 ```
 packages/web     @madauth/web – sign-in client and UI as framework-agnostic web components (Lit)
 packages/google-identity  @madauth/google-identity – a Google ID token in the browser (FedCM, One Tap, Google's button), without a backend; GoogleFedcm builds on it
-packages/server  @madauth/server – the madAuth server for Docker, AWS Lambda and Azure Functions (Hono)
+packages/server  @madauth/server – the madAuth server for Docker, AWS Lambda, Azure Functions and Cloudflare Workers (Hono)
 demo             demo page: plain HTML + TypeScript served by Vite, no framework (live at https://madauth.com/demo/)
 deploy/aws       AWS CDK template to host the madAuth server: Lambda, DynamoDB, keys in AWS KMS, secrets in SSM
+deploy/cloudflare  the madAuth server as a Cloudflare Worker, with the users in D1
 site             the madauth.com website (landing page and blog, see site/README.md) and its infrastructure (site/infra)
 scripts          the release script (see Releasing below), the automatic security updates and the bundle size measurement (see Bundle size)
 ```
@@ -76,9 +77,9 @@ npm run typecheck
 npm test
 ```
 
-The tests of the Postgres, MySQL and DynamoDB adapters need a database and are skipped without one: the first lines of [`postgres.test.ts`](../packages/server/src/store/postgres.test.ts), [`mysql.test.ts`](../packages/server/src/store/mysql.test.ts) (which runs against MySQL and MariaDB) and [`dynamodb.test.ts`](../packages/server/src/store/dynamodb.test.ts) say how to start one. CI runs them all.
+The tests of the Postgres, MySQL and DynamoDB adapters need a database and are skipped without one: the first lines of [`postgres.test.ts`](../packages/server/src/store/postgres.test.ts), [`mysql.test.ts`](../packages/server/src/store/mysql.test.ts) (which runs against MySQL and MariaDB) and [`dynamodb.test.ts`](../packages/server/src/store/dynamodb.test.ts) say how to start one. CI runs them all. The tests of the D1 adapter and of the Cloudflare entry run in Cloudflare's runtime, workerd, which comes with Wrangler: they need no account and no database.
 
-CI runs these three, and the [size check](#bundle-size). `deploy/aws` and `site/infra` are npm projects of their own, outside the workspaces: see [`.github/workflows/infra.yml`](../.github/workflows/infra.yml) for what CI runs there.
+CI runs these three, `npm run check:worker` (after the build: the Worker of `deploy/cloudflare` bundles, without the database drivers and SDKs of the other hosts) and the [size check](#bundle-size). `deploy/aws` and `site/infra` are npm projects of their own, outside the workspaces: see [`.github/workflows/infra.yml`](../.github/workflows/infra.yml) for what CI runs there.
 
 ## Bundle size
 

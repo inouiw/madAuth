@@ -1,6 +1,4 @@
 import type { JWTVerifyGetKey } from 'jose';
-import { awsIamSignerFromSdk, functionUrlRegion } from './aws-iam.js';
-import { createAwsKmsKeyService, deploymentOf, kmsFromSdk } from './aws-kms.js';
 import { createLocalKeyService, parseSigningKeys, type KeyService } from './key-service.js';
 import { generateSigningKey, generateWebhookKey } from './keys.js';
 import { isValidEmail, normalizeEmail } from './password.js';
@@ -162,7 +160,8 @@ export interface ConfigOverrides {
   store?: StoreAdapter;
 }
 
-type Env = Record<string, string | undefined>;
+/** The environment variables, by name. */
+export type Env = Record<string, string | undefined>;
 
 /** Options of the hosting entry points: `start` (Node), `createHandler` (AWS Lambda) and `register` (Azure). */
 export interface EntryOptions extends ConfigOverrides {
@@ -215,10 +214,26 @@ function readEnv(env: Record<string, string | undefined>, name: keyof typeof env
 }
 
 /**
- * Reads and validates the madAuth configuration from environment variables. Throws a {@link ConfigError}
- * naming the variable that is missing or invalid.
+ * What some settings need from where madAuth runs: a database driver or an SDK. Kept apart from this module, so a
+ * bundle for one runtime (Cloudflare Workers) contains nothing of the others'. Each throws a {@link ConfigError}
+ * for a setting that doesn't work there.
  */
-export async function loadConfig(env: Record<string, string | undefined>, overrides: ConfigOverrides = {}): Promise<MadauthConfig> {
+export interface Runtime {
+  /** Examples of DATABASE_URL, for the message when it is not set. */
+  databaseUrls: string;
+  /** Opens the store DATABASE_URL names. */
+  openStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter>;
+  /** MADAUTH_KEY_SERVICE=aws-kms. */
+  awsKmsKeyService(issuer: string): Promise<KeyService>;
+  /** WEBHOOK_AUTH=aws-iam: signs the calls to `url`. */
+  awsIamSigner(url: string): Promise<WebhookAuth>;
+}
+
+/**
+ * Reads and validates the madAuth configuration from environment variables, for one {@link Runtime}: `loadConfig` in
+ * load-config.ts is the one for Node. Throws a {@link ConfigError} naming the variable that is missing or invalid.
+ */
+export async function readConfig(runtime: Runtime, env: Env, overrides: ConfigOverrides = {}): Promise<MadauthConfig> {
   const read = (name: keyof typeof envVars) => readEnv(env, name);
   const require = (name: keyof typeof envVars) => {
     const value = read(name);
@@ -243,7 +258,7 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
   parseOrigin('MADAUTH_ISSUER', issuerValue);
   const issuer = issuerValue.replace(/\/+$/, '');
 
-  const keyService = await keyServiceFromEnv(read, issuer);
+  const keyService = await keyServiceFromEnv(runtime, read, issuer);
 
   const allowedOrigins = require('ALLOWED_ORIGINS')
     .split(',')
@@ -265,7 +280,7 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
     );
   }
 
-  const webhook = await webhookFromEnv(read('WEBHOOK_URL'), read('WEBHOOK_SECRET'), read('WEBHOOK_PREVIOUS_SECRET'), read('WEBHOOK_AUTH'), read('WEBHOOK_EVENTS'), keyService);
+  const webhook = await webhookFromEnv(read('WEBHOOK_URL'), read('WEBHOOK_SECRET'), read('WEBHOOK_PREVIOUS_SECRET'), read('WEBHOOK_AUTH'), read('WEBHOOK_EVENTS'), keyService, runtime);
   // E-mail & password sign-in needs its e-mails sent, so it is on exactly when the webhook handles them.
   const sendsEmails = !!webhook && REQUIRED_EMAIL_TYPES.every((type) => webhook.events.has(type));
   const password = sendsEmails ? {} : undefined;
@@ -318,14 +333,13 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
   if (migrateValue && (overrides.store || !migrates(read('DATABASE_URL') ?? ''))) {
     throw new ConfigError('DATABASE_MIGRATE is only for DATABASE_URL=postgres:// and mysql://: remove it. See "Postgres" and "MySQL and MariaDB" in docs/server.md.');
   }
-  const store = overrides.store ?? (await storeFromDatabaseUrl(read('DATABASE_URL'), { migrate: migrate === 'true' }));
-  if (!store) {
+  const databaseUrl = read('DATABASE_URL');
+  if (!overrides.store && !databaseUrl) {
     throw new ConfigError(
-      'DATABASE_URL is not set. madAuth stores every user, whichever way they sign in: set e.g. ' +
-        'DATABASE_URL=sqlite:./madauth.db, DATABASE_URL=postgres://<user>:<password>@<host>/<database>, ' +
-        'DATABASE_URL=mysql://<user>:<password>@<host>/<database> or DATABASE_URL=dynamodb:<table>. See docs/server.md.',
+      `DATABASE_URL is not set. madAuth stores every user, whichever way they sign in: set e.g. ${runtime.databaseUrls}. See docs/server.md.`,
     );
   }
+  const store = overrides.store ?? (await runtime.openStore(databaseUrl!, { migrate: migrate === 'true' }));
 
   return {
     issuer,
@@ -347,35 +361,8 @@ export async function loadConfig(env: Record<string, string | undefined>, overri
   };
 }
 
-const POSTGRES_URL = /^postgres(ql)?:\/\//;
-const MYSQL_URL = /^(mysql|mariadb):\/\//;
-
-/**
- * `DATABASE_URL=sqlite:<path>`, `postgres://…`, `mysql://…` or `dynamodb:<table>` creates the built-in adapter, just as
- * passing it as `store` would.
- */
-async function storeFromDatabaseUrl(url: string | undefined, options: { migrate: boolean }): Promise<StoreAdapter | undefined> {
-  if (!url) return undefined;
-  if (url.startsWith('dynamodb:')) return dynamoDbStore(url.slice('dynamodb:'.length));
-  if (POSTGRES_URL.test(url)) return postgresStore(url, options);
-  if (MYSQL_URL.test(url)) return mysqlStore(url, options);
-  if (!url.startsWith('sqlite:')) {
-    throw new ConfigError(
-      `DATABASE_URL must start with "sqlite:" (e.g. sqlite:/data/madauth.db), "postgres://" or "postgresql://" ` +
-        `(e.g. postgres://madauth:<password>@db:5432/madauth), "mysql://" or "mariadb://" ` +
-        `(e.g. mysql://madauth:<password>@db:3306/madauth) or "dynamodb:" (e.g. dynamodb:madauth) but is ` +
-        `"${redactUrl(url)}". For other databases, pass your own store adapter (see "Custom store adapter" in docs/server.md).`,
-    );
-  }
-  const path = url.slice('sqlite:'.length);
-  if (!path) throw new ConfigError('DATABASE_URL needs a file path, e.g. sqlite:/data/madauth.db');
-  const { createSqliteAdapter } = await import('./store/sqlite.js');
-  try {
-    return createSqliteAdapter(path);
-  } catch (e) {
-    throw new ConfigError(`DATABASE_URL: could not open "${path}": ${(e as Error).message}`);
-  }
-}
+export const POSTGRES_URL = /^postgres(ql)?:\/\//;
+export const MYSQL_URL = /^(mysql|mariadb):\/\//;
 
 /**
  * The database URL for messages: scheme, host and path only. The drivers take a password as a query parameter too.
@@ -388,57 +375,6 @@ export function redactUrl(url: string): string {
   if (!scheme.endsWith('//')) return /[@?#]/.test(rest) ? hidden : url;
   const { host, pathname, search, hash } = URL.canParse(url) ? new URL(url) : { host: '', pathname: '', search: '', hash: '' };
   return host && !/@/.test(pathname + search + hash) ? `${scheme}${host}${pathname}` : hidden;
-}
-
-async function postgresStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter> {
-  // Checked here, so a missing package stops the start-up with a hint.
-  const pg = await import('pg').catch((e: unknown) => e as Error);
-  if (pg instanceof Error) {
-    throw new ConfigError(`DATABASE_URL=postgres:// needs the pg package. Install it next to madAuth: npm install pg (${pg.message})`);
-  }
-  const { openPostgresAdapter } = await import('./store/postgres.js');
-  const opened = await openPostgresAdapter(url, options).catch((e: unknown) => e as Error);
-  if (opened instanceof Error) {
-    // Unreachable, or tables madAuth can't use. The driver's messages name the host, never the password.
-    throw new ConfigError(`DATABASE_URL: could not use "${redactUrl(url)}": ${opened.message}`);
-  }
-  return opened;
-}
-
-async function mysqlStore(url: string, options: { migrate: boolean }): Promise<StoreAdapter> {
-  const mysql = await import('mysql2/promise').catch((e: unknown) => e as Error);
-  if (mysql instanceof Error) {
-    throw new ConfigError(`DATABASE_URL=mysql:// needs the mysql2 package. Install it next to madAuth: npm install mysql2 (${mysql.message})`);
-  }
-  const { openMysqlAdapter } = await import('./store/mysql.js');
-  const opened = await openMysqlAdapter(url, options).catch((e: unknown) => e as NodeJS.ErrnoException);
-  if (opened instanceof Error) {
-    // Unreachable, or tables madAuth can't use. The driver's messages name the user and the host, never the password;
-    // for a host with several addresses, e.g. localhost, it has only a code.
-    throw new ConfigError(`DATABASE_URL: could not use "${redactUrl(url)}": ${opened.message || opened.code}`);
-  }
-  return opened;
-}
-
-async function dynamoDbStore(tableName: string): Promise<StoreAdapter> {
-  if (!tableName) throw new ConfigError('DATABASE_URL needs a table name, e.g. dynamodb:madauth');
-  if (!/^[\w.-]{3,255}$/.test(tableName)) {
-    throw new ConfigError(
-      `DATABASE_URL=dynamodb: needs a DynamoDB table name (3 to 255 letters, digits, _ . -) but has "${tableName}"`,
-    );
-  }
-  // The adapter loads the AWS SDK on first use; check here that it is installed, so a missing package
-  // stops the start-up instead of the first sign-in.
-  try {
-    await import('@aws-sdk/client-dynamodb');
-  } catch (e) {
-    throw new ConfigError(
-      'DATABASE_URL=dynamodb: needs the AWS SDK. Install it next to madAuth: npm install @aws-sdk/client-dynamodb ' +
-        `(${(e as Error).message})`,
-    );
-  }
-  const { createDynamoDbAdapter } = await import('./store/dynamodb.js');
-  return createDynamoDbAdapter({ tableName });
 }
 
 /** Types of older madAuth versions and what they are now, so an old WEBHOOK_EVENTS gets a helpful error. */
@@ -470,7 +406,7 @@ const REMOVED_TYPES: Record<string, string> = {
  * The key service MADAUTH_KEY_SERVICE chooses: `aws-kms`, whose keys never leave KMS, or `local`, whose keys
  * (MADAUTH_SIGNING_KEY) are in the process's memory. There is no default: the operator chooses where the keys are.
  */
-async function keyServiceFromEnv(read: (name: keyof typeof envVars) => string | undefined, issuer: string): Promise<KeyService> {
+async function keyServiceFromEnv(runtime: Runtime, read: (name: keyof typeof envVars) => string | undefined, issuer: string): Promise<KeyService> {
   const choice = read('MADAUTH_KEY_SERVICE');
   const signingKey = read('MADAUTH_SIGNING_KEY');
   if (choice === 'aws-kms') {
@@ -481,11 +417,7 @@ async function keyServiceFromEnv(read: (name: keyof typeof envVars) => string | 
           '(from .env, or on AWS from the Parameter Store). What the switch ends is in "AWS KMS" in docs/server.md.',
       );
     }
-    const sdk = await kmsFromSdk();
-    if ('problem' in sdk) throw new ConfigError(`MADAUTH_KEY_SERVICE=aws-kms: ${sdk.problem}. AWS Lambda has the SDK; elsewhere, install it next to madAuth.`);
-    const made = await createAwsKmsKeyService(sdk.kms, deploymentOf(issuer));
-    if ('problem' in made) throw new ConfigError(`MADAUTH_KEY_SERVICE=aws-kms: ${made.problem}. See "AWS KMS" in docs/server.md.`);
-    return made.keyService;
+    return runtime.awsKmsKeyService(issuer);
   }
   if (choice !== 'local') {
     throw new ConfigError(
@@ -528,6 +460,7 @@ async function webhookFromEnv(
   auth: string | undefined,
   events: string | undefined,
   keyService: KeyService,
+  runtime: Runtime,
 ): Promise<WebhookSettings | undefined> {
   if (!url) {
     if (secret || previousSecret || auth || events) {
@@ -545,7 +478,7 @@ async function webhookFromEnv(
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && LOCAL_HOSTS.includes(parsed.hostname))) {
     throw new ConfigError(`WEBHOOK_URL must be an https URL (http only for localhost) but is "${url}".`);
   }
-  const signing = await webhookSigning(parsed.href, secret, previousSecret, auth, keyService);
+  const signing = await webhookSigning(parsed.href, secret, previousSecret, auth, keyService, runtime);
   // Nothing is sent that the receiver did not ask for: a type it does not know could make it answer with an
   // error, and an unanswered user.signing_up refuses every sign-up.
   const selected = new Set((events ?? '').split(',').map((e) => e.trim()).filter(Boolean));
@@ -583,6 +516,7 @@ async function webhookSigning(
   previousSecret: string | undefined,
   auth: string | undefined,
   keyService: KeyService,
+  runtime: Runtime,
 ): Promise<WebhookAuth> {
   if (auth === 'aws-iam') {
     // As with MADAUTH_KEY_SERVICE=aws-kms: no secret is left in a variable, where it would still let others call the receiver.
@@ -594,15 +528,7 @@ async function webhookSigning(
           `remove ${several ? 'them' : 'it'} (from .env, or on AWS from the Parameter Store), and the receiver checks the caller instead. See "AWS IAM" in docs/server.md.`,
       );
     }
-    const region = functionUrlRegion(url);
-    if (!region) {
-      throw new ConfigError(
-        `WEBHOOK_AUTH=aws-iam signs the calls for a Lambda Function URL with AWS_IAM auth, so WEBHOOK_URL must be one, e.g. https://<id>.lambda-url.<region>.on.aws/, but is "${url}".`,
-      );
-    }
-    const sdk = await awsIamSignerFromSdk(region);
-    if ('problem' in sdk) throw new ConfigError(`WEBHOOK_AUTH=aws-iam: ${sdk.problem}. AWS Lambda has the SDK; elsewhere, install it next to madAuth.`);
-    return { awsIam: sdk.signer };
+    return runtime.awsIamSigner(url);
   }
   if (auth) throw new ConfigError(`WEBHOOK_AUTH must be aws-iam, or not set to sign the calls with the webhook key or WEBHOOK_SECRET, but is "${auth}".`);
   // The key service's webhook key signs every call (v1a) when it has one at start; a key service of one's own may have none.

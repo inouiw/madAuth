@@ -1,7 +1,7 @@
 // Behaviour described in docs/authenticator-security.md; update the doc when changing it.
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadConfig } from '../config.js';
+import { loadConfig } from '../load-config.js';
 import { createLocalKeyService } from '../key-service.js';
 import { generateSigningKey } from '../keys.js';
 import {

@@ -70,6 +70,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The Cloudflare Worker of deploy/cloudflare bundles, without the other hosts' drivers. Uploads nothing.
+      - run: npm run check:worker
       # The sizes the READMEs and the landing page name must match the bundle.
       - run: npm run size -- --check
 

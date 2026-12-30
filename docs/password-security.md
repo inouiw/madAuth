@@ -9,7 +9,7 @@ Passwords are hashed with **scrypt** from Node's built-in `node:crypto`, with N 
 - A hash is stored as `scrypt$15$8$3$<salt>$<hash>`. The parameters are part of the hash, so they can be raised later: after a successful sign-in, a hash with older parameters is replaced by a new one.
 - Passwords are compared in constant time.
 - Passwords are Unicode-normalized (NFC) before hashing, so the same password typed on different keyboards matches.
-- Hashing takes about 200 ms on one CPU core. Give an AWS Lambda function at least 256 MB of memory.
+- Hashing takes about 200 ms on one CPU core. Give an AWS Lambda function at least 256 MB of memory. On Cloudflare Workers it needs the Paid plan, see [Cloudflare Workers](server.md#cloudflare-workers).
 
 Code: [`packages/server/src/password.ts`](../packages/server/src/password.ts).
 

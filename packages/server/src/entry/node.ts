@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createApp } from '../app.js';
-import { loadConfig, resolveEnv, type EntryOptions } from '../config.js';
+import { resolveEnv, type EntryOptions } from '../config.js';
+import { loadConfig } from '../load-config.js';
 import { announceSetupOf } from '../setup.js';
 
 export type StartOptions = EntryOptions;

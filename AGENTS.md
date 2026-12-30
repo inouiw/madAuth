@@ -37,6 +37,7 @@ madAuth/
 ├── demo/             # Demo app, served at madauth.com/demo
 ├── site/             # madauth.com landing page
 ├── deploy/aws/       # User-facing AWS CDK template for running the server
+├── deploy/cloudflare/  # User-facing Cloudflare Worker that runs the server, with D1
 ├── scripts/          # The release script (npm run release <version>, see docs/releasing.md), security-updates/ (merges and releases Dependabot's security updates) and npm run size, the bundle size measurement (see docs/development.md)
 └── docs/             # User-facing documentation
 ```
@@ -72,7 +73,7 @@ The webhook receivers (the dev receiver that prints e-mails and SMS codes, and t
 
 ### Testing
 
-Before considering a task done, run what CI runs at the repo root: `npm run typecheck`, `npm test`, `npm run build` and `npm run size -- --check` (the bundle sizes the READMEs and the landing page name; see `docs/development.md`). `deploy/aws` and `site/infra` are separate npm projects outside the workspaces: after changing one, run `npm ci && npm run typecheck && npm run build` and `npx cdk synth` in it, and in `deploy/aws` also `npm test` (see `.github/workflows/infra.yml` for the context values).
+Before considering a task done, run what CI runs at the repo root: `npm run typecheck`, `npm test`, `npm run build`, `npm run check:worker` (the Worker of `deploy/cloudflare` bundles) and `npm run size -- --check` (the bundle sizes the READMEs and the landing page name; see `docs/development.md`). `deploy/aws` and `site/infra` are separate npm projects outside the workspaces: after changing one, run `npm ci && npm run typecheck && npm run build` and `npx cdk synth` in it, and in `deploy/aws` also `npm test` (see `.github/workflows/infra.yml` for the context values).
 
 ### Documentation
 

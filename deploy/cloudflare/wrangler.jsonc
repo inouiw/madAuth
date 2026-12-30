@@ -1,0 +1,46 @@
+// The madAuth server on Cloudflare Workers. See README.md; every setting is in docs/server.md, "Configuration".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "madauth",
+  "main": "src/index.ts",
+  // Node.js compatibility, which madAuth needs, is part of every date from 2026-08-04 on.
+  "compatibility_date": "2026-12-01",
+  // Calls to your own domain (WEBHOOK_URL, API_KEY_SCOPES_URL) go through Cloudflare like anyone's: to the Worker that
+  // answers there, not past it to the origin.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+
+  // madAuth under your app's own domain, so its cookies are first-party: put your domain here.
+  // Of /.well-known only the files madAuth serves, one by one: the others (security.txt, apple-app-site-association,
+  // ACME challenges, …) stay your app's.
+  "routes": [
+    { "pattern": "example.com/auth/*", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/jwks.json", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/webhook-keys.json", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/openid-configuration", "zone_name": "example.com" },
+    { "pattern": "example.com/.well-known/oauth-authorization-server", "zone_name": "example.com" }
+  ],
+  // Only there: no second address on workers.dev, and no preview of a version that uses the real database.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "vars": {
+    "MADAUTH_ISSUER": "https://example.com",
+    "ALLOWED_ORIGINS": "https://example.com",
+    "MADAUTH_KEY_SERVICE": "local",
+    // The D1 database bound as DB below.
+    "DATABASE_URL": "d1:DB"
+    // For the e-mail methods, your webhook receiver and the types it handles (see "Webhooks" in docs/server.md):
+    // "WEBHOOK_URL": "https://hooks.example.com/madauth",
+    // "WEBHOOK_EVENTS": "email.send_verification,email.send_password_reset,email.send_signin_link,email.send_already_registered,email.send_password_reset_no_password",
+    // The first admin:
+    // "INITIAL_ADMIN_EMAIL": "you@example.com"
+  },
+  // Set with `wrangler secret put`, never here. A deploy without it is refused.
+  "secrets": { "required": ["MADAUTH_SIGNING_KEY"] },
+
+  // The first deploy creates the database and writes its id here; madAuth creates the tables on its first request.
+  "d1_databases": [{ "binding": "DB" }],
+
+  // The log has the setup token until the first admin exists, and what madAuth warns about.
+  "observability": { "enabled": true }
+}

@@ -1,7 +1,8 @@
 import { app, type HttpRequest } from '@azure/functions';
 import type { Hono } from 'hono';
 import { createApp } from '../app.js';
-import { loadConfig, resolveEnv, type EntryOptions } from '../config.js';
+import { resolveEnv, type EntryOptions } from '../config.js';
+import { loadConfig } from '../load-config.js';
 import { announceSetupOf } from '../setup.js';
 import { handleAzureRequest } from './azure-handler.js';
 
