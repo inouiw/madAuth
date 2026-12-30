@@ -66,7 +66,7 @@ To see what lies behind that, the plan runs a second time with a small proxy in 
 | `oidcc-refresh-token` | FAILED | PASSED |  |
 | `oidcc-ensure-request-with-valid-pkce-succeeds` | PASSED | PASSED |  |
 
-1. OpenID Connect Core (section 5.4) has the claims of a scope in the user info when there is an access token; the suite warns that more in the ID token does not violate the specification. madAuth has them in both, so an application needs no second request. Leaving them out now would break the applications that read them there.
+1. OpenID Connect Core (section 5.4) has the claims of a scope in the user info when there is an access token; the suite says itself that more in the ID token does not violate the specification. madAuth has them in both, so an application needs no second request. Leaving them out now would break the applications that read them there.
 2. RFC 6749 (section 4.1.2) says a server *should* revoke the tokens a code gave when the code comes a second time. madAuth's access tokens are signed and checked without asking madAuth, so they can't be taken back; they work for 15 minutes at most. The refresh token of that sign-in stays too. Whoever has a stolen code can't use it without the PKCE verifier.
 
 The plan's tests that need dynamic client registration (`oidcc-idtoken-signature`, `oidcc-idtoken-unsigned`, `oidcc-request-uri-unsigned-supported-correctly-or-rejected-as-unsupported`) are not part of a run with registered applications.
