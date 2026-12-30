@@ -18,14 +18,32 @@ const columnTypes: Record<SqlDialect, Record<FieldType, string>> = {
   sqlite: { string: 'TEXT', number: 'INTEGER', boolean: 'INTEGER' },
   // DOUBLE PRECISION keeps numbers as JavaScript numbers in most Postgres drivers (BIGINT often becomes a string).
   postgres: { string: 'TEXT', number: 'DOUBLE PRECISION', boolean: 'BOOLEAN' },
-  mysql: { string: 'TEXT', number: 'DOUBLE', boolean: 'BOOLEAN' },
+  // TEXT ends at 64 KiB in MySQL, which a setting (the list of providers) can come close to.
+  mysql: { string: 'MEDIUMTEXT', number: 'DOUBLE', boolean: 'BOOLEAN' },
 };
 
-/** The SQL type of a field. MySQL can only index or constrain strings of a fixed maximum length. */
-function columnType(dialect: SqlDialect, def: FieldDef): string {
+/**
+ * The SQL type of a field, without constraints. MySQL can only index strings of a fixed maximum length: 512
+ * characters hold the longest client ID (the URL of a chat app's metadata document) and `oidc:<provider>:<sub>`.
+ */
+export function columnType(dialect: SqlDialect, def: FieldDef): string {
   const keyed = def.primaryKey || def.unique || def.index;
-  return dialect === 'mysql' && def.type === 'string' && keyed ? 'VARCHAR(255)' : columnTypes[dialect][def.type];
+  return dialect === 'mysql' && def.type === 'string' && keyed ? 'VARCHAR(512)' : columnTypes[dialect][def.type];
 }
+
+/**
+ * What follows the columns of a CREATE TABLE. MySQL and MariaDB compare strings without case and accents by default,
+ * and most of their collations ignore trailing spaces. madAuth needs exact comparisons, as in SQLite and Postgres.
+ * The collation that does it has another name in each; each server runs only the comment written for it.
+ */
+const tableOptions: Record<SqlDialect, string> = {
+  sqlite: '',
+  postgres: '',
+  mysql: ' ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 /*!80017 COLLATE=utf8mb4_0900_bin */ /*M!100202 COLLATE=utf8mb4_nopad_bin */',
+};
+
+/** A column's name in a statement. Quoted for MySQL, where `key` is a reserved word. */
+const quoted = (dialect: SqlDialect, field: string): string => (dialect === 'mysql' ? `\`${columnName(field)}\`` : columnName(field));
 
 /** The client model as version 12 created it: without `deviceFlow` (version 13) and `tokenExchange` (version 14). */
 const { deviceFlow: _deviceFlow, tokenExchange: _tokenExchange, idTokenAlg: _idTokenAlg, ...oidcClientFieldsV12 } = madauthSchema.models.oidcClient.fields;
@@ -33,7 +51,11 @@ const { deviceFlow: _deviceFlow, tokenExchange: _tokenExchange, idTokenAlg: _idT
 const { resource: _codeResource, ...oidcCodeFieldsV12 } = madauthSchema.models.oidcCode.fields;
 const { resource: _refreshResource, ...oidcRefreshTokenFieldsV12 } = madauthSchema.models.oidcRefreshToken.fields;
 
-/** What each schema version after the first one added, as SQL for tables created by an older version. */
+/**
+ * What each schema version after the first one added, as SQL for tables created by an older version. MySQL commits
+ * every CREATE, ALTER and DROP by itself, so its adapter runs the statements again after an interrupted upgrade and
+ * skips what is there already: a statement of another kind must be one that can run twice.
+ */
 const upgrades: { version: number; sql: (dialect: SqlDialect) => string }[] = [
   {
     version: 2,
@@ -209,11 +231,11 @@ export function createTablesSql(dialect: SqlDialect, schema: Schema = madauthSch
     const columns = Object.entries(fields).map(([field, def]) => {
       const type = columnType(dialect, def);
       const constraints = def.primaryKey ? ' PRIMARY KEY' : `${def.nullable ? '' : ' NOT NULL'}${def.unique ? ' UNIQUE' : ''}`;
-      return `  ${columnName(field)} ${type}${constraints}`;
+      return `  ${quoted(dialect, field)} ${type}${constraints}`;
     });
-    statements.push(`CREATE TABLE ${table} (\n${columns.join(',\n')}\n);`);
+    statements.push(`CREATE TABLE ${table} (\n${columns.join(',\n')}\n)${tableOptions[dialect]};`);
     for (const [field, def] of Object.entries(fields)) {
-      if (def.index) statements.push(`CREATE INDEX ${table}_${columnName(field)} ON ${table} (${columnName(field)});`);
+      if (def.index) statements.push(`CREATE INDEX ${table}_${columnName(field)} ON ${table} (${quoted(dialect, field)});`);
     }
   }
   return statements.join('\n');

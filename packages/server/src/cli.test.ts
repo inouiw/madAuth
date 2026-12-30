@@ -180,8 +180,8 @@ describe('init', () => {
     expect(readEnvFile(both)).toMatchObject({ DATABASE_URL: 'dynamodb:users', WEBHOOK_URL: 'https://hooks.example.com/madauth' });
   });
 
-  it('takes a Postgres URL as the database, in either form', async () => {
-    for (const url of ['postgres://madauth:pw@db:5432/madauth', 'postgresql://app:pw@db-rw.ns:5432/app']) {
+  it('takes a Postgres or MySQL URL as the database, in either form', async () => {
+    for (const url of ['postgres://madauth:pw@db:5432/madauth', 'postgresql://app:pw@db-rw.ns:5432/app', 'mysql://madauth:pw@db:3306/madauth', 'mariadb://madauth:pw@db/madauth']) {
       const file = tempFile();
       await runCli(['init', '--yes', '--database', url, '--out', file], noQuestions);
 
@@ -283,7 +283,7 @@ describe('init', () => {
     const failsWith = (text: string) => ({ exitCode: 1, output: expect.stringContaining(text) });
 
     expect(await init('--app-url', 'localhost:5173')).toEqual(failsWith('The app URL must be an http(s) URL'));
-    expect(await init('--database', 'mysql://db/madauth')).toEqual(failsWith('sqlite:<path>, postgres://'));
+    expect(await init('--database', 'mongodb://db/madauth')).toEqual(failsWith('sqlite:<path>, postgres://'));
     expect(await init('--webhook-url', 'http://hooks.example.com/x')).toEqual(failsWith('WEBHOOK_URL must be an https URL'));
     expect(existsSync(file)).toBe(false);
   });

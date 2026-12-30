@@ -76,6 +76,8 @@ npm run typecheck
 npm test
 ```
 
+The tests of the Postgres, MySQL and DynamoDB adapters need a database and are skipped without one: the first lines of [`postgres.test.ts`](../packages/server/src/store/postgres.test.ts), [`mysql.test.ts`](../packages/server/src/store/mysql.test.ts) (which runs against MySQL and MariaDB) and [`dynamodb.test.ts`](../packages/server/src/store/dynamodb.test.ts) say how to start one. CI runs them all.
+
 CI runs these three, and the [size check](#bundle-size). `deploy/aws` and `site/infra` are npm projects of their own, outside the workspaces: see [`.github/workflows/infra.yml`](../.github/workflows/infra.yml) for what CI runs there.
 
 ## Bundle size

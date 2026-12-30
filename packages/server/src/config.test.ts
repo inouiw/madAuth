@@ -152,11 +152,11 @@ describe('loadConfig', () => {
   });
 
   it('A14: names what is missing or wrong for e-mail & password sign-in', async () => {
-    const error = await loadConfig({ ...env, ...hook, DATABASE_URL: 'mysql://madauth:secret@db/madauth' }).catch((e: Error) => e);
+    const error = await loadConfig({ ...env, ...hook, DATABASE_URL: 'mongodb://madauth:secret@db/madauth' }).catch((e: Error) => e);
 
     expect(error).toBeInstanceOf(ConfigError);
-    expect((error as Error).message).toMatch(/must start with "sqlite:".*"postgres:\/\/".*or "dynamodb:".*own store adapter/s);
-    expect((error as Error).message).toContain('"mysql://db/madauth"');
+    expect((error as Error).message).toMatch(/must start with "sqlite:".*"postgres:\/\/".*"mysql:\/\/".*or "dynamodb:".*own store adapter/s);
+    expect((error as Error).message).toContain('"mongodb://db/madauth"');
   });
 
   it('DATABASE_URL=postgres://… opens the Postgres adapter at start-up, and never prints the password', async () => {
@@ -167,13 +167,26 @@ describe('loadConfig', () => {
     expect((error as Error).message).not.toContain('secret');
   });
 
-  it('DATABASE_MIGRATE is true or false, and only for Postgres', async () => {
+  it('DATABASE_URL=mysql://… or mariadb://… opens the MySQL adapter at start-up, and never prints the password', async () => {
+    for (const scheme of ['mysql', 'mariadb']) {
+      const error = await loadConfig({ ...env, ...hook, DATABASE_URL: `${scheme}://madauth:secret@127.0.0.1:1/madauth` }).catch((e: Error) => e);
+
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as Error).message).toMatch(new RegExp(`^DATABASE_URL: could not use "${scheme}://127\\.0\\.0\\.1:1/madauth": .*ECONNREFUSED`));
+      expect((error as Error).message).not.toContain('secret');
+    }
+    // A host with several addresses fails with a code and an empty message.
+    await expect(loadConfig({ ...env, ...hook, DATABASE_URL: 'mysql://madauth:secret@localhost:1/madauth' })).rejects.toThrow(/ECONNREFUSED/);
+  });
+
+  it('DATABASE_MIGRATE is true or false, and only for Postgres and MySQL', async () => {
     const postgres = { ...env, DATABASE_URL: 'postgres://127.0.0.1:1/madauth' };
     await expect(loadConfig({ ...postgres, DATABASE_MIGRATE: 'maybe' })).rejects.toThrow(new ConfigError('DATABASE_MIGRATE must be true or false but is "maybe".'));
     await expect(loadConfig({ ...env, DATABASE_MIGRATE: 'false' })).rejects.toThrow(/DATABASE_MIGRATE is only for DATABASE_URL=postgres/);
     await expect(loadConfig({ ...env, DATABASE_MIGRATE: 'false' }, { store: createSqliteAdapter(':memory:') })).rejects.toThrow(/only for DATABASE_URL=postgres/);
-    // With Postgres it reaches the database (here: none).
+    // With these it reaches the database (here: none).
     await expect(loadConfig({ ...postgres, DATABASE_MIGRATE: 'false' })).rejects.toThrow(/could not use/);
+    await expect(loadConfig({ ...env, DATABASE_URL: 'mysql://127.0.0.1:1/madauth', DATABASE_MIGRATE: 'false' })).rejects.toThrow(/could not use/);
   });
 
   // Needs a database, like the adapter's own tests (see store/postgres.test.ts).

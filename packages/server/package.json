@@ -31,6 +31,8 @@
     "azure-functions",
     "dynamodb",
     "postgres",
+    "mysql",
+    "mariadb",
     "sqlite",
     "aws-kms"
   ],
@@ -60,6 +62,10 @@
     "./postgres": {
       "types": "./dist/store/postgres.d.ts",
       "import": "./dist/postgres.js"
+    },
+    "./mysql": {
+      "types": "./dist/store/mysql.d.ts",
+      "import": "./dist/mysql.js"
     },
     "./aws-kms": {
       "types": "./dist/kms.d.ts",
@@ -116,6 +122,7 @@
     "@aws-sdk/credential-provider-node": "^3.0.0",
     "@azure/functions": "^4.0.0",
     "@smithy/signature-v4": "^5.0.0",
+    "mysql2": "^3.27.0",
     "pg": "^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -134,6 +141,9 @@
     "@smithy/signature-v4": {
       "optional": true
     },
+    "mysql2": {
+      "optional": true
+    },
     "pg": {
       "optional": true
     }
@@ -147,6 +157,7 @@
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^26.6.4",
     "@types/pg": "^8.23.1",
+    "mysql2": "^3.27.0",
     "openid-client": "^6.8.8",
     "pg": "^8.23.1",
     "tsup": "^8.5.1",

@@ -41,8 +41,9 @@ const MIGRATION_LOCK = 0x6d616461;
  * written by a newer madAuth, or, with `migrate: false`, is not up to date.
  */
 export async function openPostgresAdapter(url: string, options: PostgresAdapterOptions = {}): Promise<PostgresAdapter> {
-  // Loaded here, so importing madAuth works without the pg package.
-  const { Pool } = await import('pg');
+  // Loaded here, so importing madAuth works without the pg package. The catch tells esbuild that it may be missing,
+  // so an app that bundles madAuth (e.g. the AWS template) and uses another database doesn't need to install it.
+  const { Pool } = await import('pg').catch((e: unknown) => Promise.reject(e));
   const pool: Pool = new Pool({ connectionString: url, keepAlive: true, connectionTimeoutMillis: 10_000, ...options.pool });
   // A connection that fails while idle, e.g. when the primary fails over, is dropped by the pool, which opens a
   // new one for the next query. Without a listener its error would end the process.
