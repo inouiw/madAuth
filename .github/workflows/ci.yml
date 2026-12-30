@@ -55,11 +55,40 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # For the tests of the Vault key service, which run against both servers. Their dev servers start unsealed.
+      vault:
+        image: hashicorp/vault:2.2
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: root
+          VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8200:8200
+        options: >-
+          --cap-add IPC_LOCK
+          --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      openbao:
+        image: openbao/openbao:2.7
+        env:
+          BAO_DEV_ROOT_TOKEN_ID: root
+          BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8210:8200
+        options: >-
+          --cap-add IPC_LOCK
+          --health-cmd "BAO_ADDR=http://127.0.0.1:8200 bao status"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DYNAMODB_TEST_ENDPOINT: http://localhost:8000
       POSTGRES_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres
       MYSQL_TEST_URL: mysql://root:mysql@127.0.0.1:3306/mysql?allowPublicKeyRetrieval=true
       MARIADB_TEST_URL: mariadb://root:mysql@127.0.0.1:3307/mysql
+      VAULT_TEST_ADDR: http://127.0.0.1:8200
+      OPENBAO_TEST_ADDR: http://127.0.0.1:8210
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

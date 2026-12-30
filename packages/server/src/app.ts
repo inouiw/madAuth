@@ -1159,7 +1159,7 @@ export function createApp(config: MadauthConfig): Hono {
   const clientsByKey = "An API key can't change the applications that sign in with madAuth: an admin signs in to do it.";
   const clientNotFound = (c: Context) => c.json({ error: 'client_not_found', message: 'There is no application with this client ID.' }, 404);
   const invalidClient = (c: Context, message: string) => c.json({ error: 'invalid_client', message }, 400);
-  const noRsaKey = 'idTokenAlg RS256 needs an RS256 key in the key service: add one to MADAUTH_SIGNING_KEY, or run kms-setup --rs256 (see "RS256 ID tokens" in docs/server.md).';
+  const noRsaKey = 'idTokenAlg RS256 needs an RS256 key in the key service: add one to MADAUTH_SIGNING_KEY, run kms-setup --rs256, or create the signing-rsa key in Vault (see "RS256 ID tokens" in docs/server.md).';
 
   app.post('/auth/admin/clients/list', async (c) => {
     const caller = await admin(c, 'madauth:clients:read');

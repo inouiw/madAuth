@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { createLocalJWKSet, jwtVerify, type JWK } from 'jose';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { unstable_readConfig } from 'wrangler';
 import { createApp } from '../app.js';
@@ -12,10 +13,17 @@ import { openD1Adapter } from '../store/d1.js';
 import type { StoreAdapter } from '../store/schema.js';
 import { createSqliteAdapter } from '../store/sqlite.js';
 import { APP_ORIGIN, ISSUER, REDIRECT_TO, cookies, linkAndCode, post as postTo, setMethods, type WebhookCall } from '../test/helpers.js';
+import { fakeVault } from '../test/vault.js';
 import { softAuthenticator } from '../test/webauthn.js';
 import { startWorker } from '../test/worker.js';
 import { verifyWebhook, webhookKeys } from '../webhooks.js';
 import { createWorker, type WorkerContext } from './cloudflare.js';
+
+/** Listens on a free port of this machine, for the Worker: resolves to the address. */
+const listen = async (server: Server): Promise<string> => {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
 
 const signingKeys = JSON.stringify({ keys: [await generateSigningKey(), await generateWebhookKey()] });
 const settings = { MADAUTH_ISSUER: ISSUER, MADAUTH_KEY_SERVICE: 'local', MADAUTH_SIGNING_KEY: signingKeys, ALLOWED_ORIGINS: APP_ORIGIN };
@@ -59,8 +67,7 @@ describe('the Worker in workerd, with a local D1', () => {
         res.end();
       });
     });
-    await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
-    const local = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`;
+    const local = await listen(receiver);
     worker = await startWorker({
       databases: ['DB'],
       vars: {
@@ -251,10 +258,47 @@ describe('createWorker', () => {
     await expect(start({ DATABASE_URL: 'd1:DB' })).rejects.toThrow(/no D1 database bound as "DB"/);
     await expect(start({ DATABASE_URL: 'd1:DB', DB: 'text' })).rejects.toThrow(/no D1 database bound as "DB"/);
     await expect(start({ MADAUTH_KEY_SERVICE: 'aws-kms', MADAUTH_SIGNING_KEY: undefined })).rejects.toThrow(/aws-kms is not available on Cloudflare Workers/);
+    const vault = { MADAUTH_KEY_SERVICE: 'vault-transit', MADAUTH_SIGNING_KEY: undefined, VAULT_ADDR: 'https://vault.example.com' };
+    await expect(start({ ...vault, VAULT_KUBERNETES_ROLE: 'madauth' })).rejects.toThrow(/VAULT_KUBERNETES_ROLE is not available on Cloudflare Workers, which have no files: use VAULT_TOKEN/);
     await expect(
       start({ WEBHOOK_URL: 'https://abc.lambda-url.eu-central-1.on.aws/', WEBHOOK_AUTH: 'aws-iam', WEBHOOK_EVENTS: 'user.signed_in' }),
     ).rejects.toThrow(/WEBHOOK_AUTH=aws-iam is not available on Cloudflare Workers/);
   });
+});
+
+describe('the Worker in workerd, with its keys in Vault', () => {
+  it('publishes the public keys and signs and hashes with Vault', async () => {
+    const vault = fakeVault();
+    vault.create('auth-example-com', ['signing', 'signing-rsa', 'mac', 'webhook', 'encryption'], Date.now());
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', async () => {
+        const answer = await vault.fetch(`http://vault${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: Buffer.concat(chunks).toString() || undefined });
+        res.writeHead(answer.status).end(await answer.text());
+      });
+    });
+    const { MADAUTH_SIGNING_KEY: _, ...vars } = settings;
+    const worker = await startWorker({
+      databases: ['DB'],
+      vars: { ...vars, MADAUTH_KEY_SERVICE: 'vault-transit', VAULT_ADDR: await listen(server), VAULT_TOKEN: 'token-1', DATABASE_URL: 'd1:DB' },
+    });
+    try {
+      const { keys } = (await (await worker.request(new URL('/.well-known/jwks.json', ISSUER))).json()) as { keys: JWK[] };
+      expect(keys.map((key) => key.alg)).toEqual(['ES256', 'RS256']);
+      // The setup token's hash.
+      expect(vault.requests.some((request) => request.path === 'transit/hmac/madauth-auth-example-com-mac')).toBe(true);
+      await setMethods(await openD1Adapter(await worker.database('DB')), { passkey: { allowAsSignInMethod: true, secondFactor: 'none' } });
+      const app = { request: (path: string, init?: RequestInit) => worker.request(new URL(path, ISSUER), init) } as Parameters<typeof postTo>[0];
+      const options = await postTo(app, '/auth/passkey/signin/options', {});
+      expect(options.status).toBe(200);
+      const [ceremony] = Object.values(cookies(options));
+      expect((await jwtVerify(ceremony!.value, createLocalJWKSet({ keys }))).protectedHeader.kid).toBe(keys[0]!.kid);
+    } finally {
+      await worker.stop();
+      server.close();
+    }
+  }, 60_000);
 });
 
 describe('the template deploy/cloudflare', () => {

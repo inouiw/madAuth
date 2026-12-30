@@ -77,7 +77,7 @@ npm run typecheck
 npm test
 ```
 
-The tests of the Postgres, MySQL and DynamoDB adapters need a database and are skipped without one: the first lines of [`postgres.test.ts`](../packages/server/src/store/postgres.test.ts), [`mysql.test.ts`](../packages/server/src/store/mysql.test.ts) (which runs against MySQL and MariaDB) and [`dynamodb.test.ts`](../packages/server/src/store/dynamodb.test.ts) say how to start one. CI runs them all. The tests of the D1 adapter and of the Cloudflare entry run in Cloudflare's runtime, workerd, which comes with Wrangler: they need no account and no database.
+The tests of the Postgres, MySQL and DynamoDB adapters need a database and are skipped without one: the first lines of [`postgres.test.ts`](../packages/server/src/store/postgres.test.ts), [`mysql.test.ts`](../packages/server/src/store/mysql.test.ts) (which runs against MySQL and MariaDB) and [`dynamodb.test.ts`](../packages/server/src/store/dynamodb.test.ts) say how to start one. So do those of the Vault key service, in [`vault-transit.test.ts`](../packages/server/src/vault-transit.test.ts), which run against Vault and OpenBao. CI runs them all. The tests of the D1 adapter and of the Cloudflare entry run in Cloudflare's runtime, workerd, which comes with Wrangler: they need no account and no database.
 
 CI runs these three, `npm run check:worker` (after the build: the Worker of `deploy/cloudflare` bundles, without the database drivers and SDKs of the other hosts) and the [size check](#bundle-size). `deploy/aws` and `site/infra` are npm projects of their own, outside the workspaces: see [`.github/workflows/infra.yml`](../.github/workflows/infra.yml) for what CI runs there.
 

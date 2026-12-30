@@ -75,7 +75,7 @@ describe('loadConfig', () => {
 
   it('MADAUTH_KEY_SERVICE is required: aws-kms, or local with a warning; aws-kms takes no MADAUTH_SIGNING_KEY', async () => {
     await expect(loadConfig({ ...env, MADAUTH_KEY_SERVICE: undefined })).rejects.toThrow(/MADAUTH_KEY_SERVICE is not set\..*set MADAUTH_KEY_SERVICE=local to keep using yours/s);
-    await expect(loadConfig({ ...env, MADAUTH_KEY_SERVICE: 'vault' })).rejects.toThrow(/MADAUTH_KEY_SERVICE must be aws-kms or local, but is "vault"/);
+    await expect(loadConfig({ ...env, MADAUTH_KEY_SERVICE: 'vault' })).rejects.toThrow(/MADAUTH_KEY_SERVICE must be aws-kms, vault-transit or local, but is "vault"/);
     await expect(loadConfig({ ...env, MADAUTH_KEY_SERVICE: 'aws-kms' })).rejects.toThrow(
       /MADAUTH_SIGNING_KEY is set, but with MADAUTH_KEY_SERVICE=aws-kms the keys are in KMS and in no variable: remove it/,
     );

@@ -28,8 +28,9 @@ All settings are environment variables. `npx @madauth/server init` asks for the 
 | Variable | Required | Description |
 | --- | --- | --- |
 | `MADAUTH_ISSUER` | yes | Public base URL of the server, e.g. `https://auth.example.com`. Used as the JWT issuer and for the callbacks of the redirect flows, `<issuer>/auth/providers/<id>/callback` (e.g. `google`, `github`). |
-| `MADAUTH_KEY_SERVICE` | yes | Where madAuth keeps its keys: `aws-kms`, in AWS KMS, where they never leave it (see [AWS KMS](#aws-kms)), or `local`, in the server's memory, from `MADAUTH_SIGNING_KEY`. There is no default: see [Key service](#key-service). |
+| `MADAUTH_KEY_SERVICE` | yes | Where madAuth keeps its keys: `aws-kms`, in AWS KMS, where they never leave it (see [AWS KMS](#aws-kms)), `vault-transit`, the same in HashiCorp Vault or OpenBao (see [Vault and OpenBao](#vault-and-openbao)), or `local`, in the server's memory, from `MADAUTH_SIGNING_KEY`. There is no default: see [Key service](#key-service). |
 | `MADAUTH_SIGNING_KEY` | with `local` | Private ES256 key (JWK JSON) that signs the sessions; the keys that hash the codes and encrypt the stored secrets are derived from it. Or a set of keys, the newest first, to [rotate](#rotating-the-signing-key) it: `{"keys":[<new>,<old>]}`; an RS256 key in the set signs the ID tokens of the OpenID Connect clients that need it (see [RS256 ID tokens](#rs256-id-tokens)), an Ed25519 key the webhook calls (see [Webhook signing key](#webhook-signing-key)). Use the same value on every instance and keep it secret. |
+| `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_TOKEN_FILE`, `VAULT_KUBERNETES_ROLE`, `VAULT_KUBERNETES_MOUNT`, `VAULT_NAMESPACE`, `VAULT_TRANSIT_MOUNT` | with `vault-transit` | Where Vault is and how madAuth gets its token: see [Vault and OpenBao](#vault-and-openbao). |
 | `ALLOWED_ORIGINS` | yes | Comma-separated origins of your apps, e.g. `https://app.example.com`. Only these may call the server or be redirected back to. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | From madAuth before 0.7: imported once into the [providers](#providers) in the store when it has none of that kind, and ignored when it has one; either way the log says to remove them. Google and GitHub are providers now, which admins manage. |
 | `DATABASE_URL` | yes | Where the users are stored: `sqlite:<path>`, e.g. `sqlite:/data/madauth.db`, `postgres://<user>:<password>@<host>:5432/<database>` or `postgresql://…` (see [Postgres](#postgres)), `mysql://<user>:<password>@<host>:3306/<database>` or `mariadb://…` (see [MySQL and MariaDB](#mysql-and-mariadb)), `dynamodb:<table>` (see [DynamoDB](#dynamodb)), or, on Cloudflare Workers, `d1:<binding>` (see [Cloudflare D1](#cloudflare-d1)). For other databases pass your own [store adapter](#custom-store-adapter) instead. |
@@ -55,7 +56,8 @@ A server needs no sign-in method to start. Google and GitHub are [providers](#pr
 
 madAuth does everything it needs a key for through a key service ([`key-service.ts`](../packages/server/src/key-service.ts)): it signs the tokens (sessions, renewals and the cookies of a sign-in under way), hashes the e-mail and recovery codes (HMAC-SHA256), encrypts the authenticator secrets and GitHub tokens it must read again, and signs the webhook calls (see [Webhook signing key](#webhook-signing-key)). Whoever has these keys can sign sessions for anyone, so `MADAUTH_KEY_SERVICE` must say where they are; madAuth doesn't start without it:
 
-- **`aws-kms`**: the keys are in AWS KMS and never leave it; madAuth asks KMS to sign, hash and encrypt. Someone who breaks into the server can use the keys only while they are in, never take them away, and every use is logged in CloudTrail. The way to run madAuth in production; see [AWS KMS](#aws-kms).
+- **`aws-kms`**: the keys are in AWS KMS and never leave it; madAuth asks KMS to sign, hash and encrypt. Someone who breaks into the server can use the keys only while they are in, never take them away, and every use is logged in CloudTrail. The way to run madAuth in production on AWS; see [AWS KMS](#aws-kms).
+- **`vault-transit`**: the same with HashiCorp Vault or OpenBao, for self-hosting without a cloud, on any host; see [Vault and OpenBao](#vault-and-openbao).
 - **`local`**: the keys are in the server's memory, made from `MADAUTH_SIGNING_KEY` (see [Signing key](#signing-key)). Whoever can read that memory (a break-in, a core dump, a heap snapshot) can read them; see [Hardening](#hardening). For development, or where no key service is available; madAuth warns about it at every start.
 
 With [`createApp`](#your-own-node-server) you can pass a key service of your own as `keyService`, e.g. for another cloud's key vault.
@@ -105,6 +107,91 @@ npx @madauth/server kms-setup --env-file .env
 
 Each KMS key costs a monthly fee, also when disabled: three keys, four with the webhook key and one more with the RS256 key, plus one for each rotation of these a year. Every signature, hash and encryption is a KMS request: a sign-in makes a few, and every webhook call one more for its `v1a` signature.
 
+#### Vault and OpenBao
+
+With `MADAUTH_KEY_SERVICE=vault-transit`, the keys are in the [transit engine](https://developer.hashicorp.com/vault/docs/secrets/transit) of HashiCorp Vault or of [OpenBao](https://openbao.org/), its open-source fork; tested with Vault 2.2 and OpenBao 2.7. The variables have the names Vault's own tools use, where those have one, for OpenBao too:
+
+| Variable | Description |
+| --- | --- |
+| `VAULT_ADDR` | Required: the address, e.g. `https://vault.example.com:8200`. https, or http on localhost only, since madAuth sends its token there. |
+| `VAULT_TOKEN` | A token, or one of the next two (exactly one of the three): see step 3 below |
+| `VAULT_TOKEN_FILE` | A file with a token that something else keeps valid, e.g. Vault Agent |
+| `VAULT_KUBERNETES_ROLE` | The role to log in with through the Kubernetes auth method |
+| `VAULT_KUBERNETES_MOUNT` | Where that method is mounted. Default: `kubernetes` |
+| `VAULT_NAMESPACE` | The namespace, if you use them |
+| `VAULT_TRANSIT_MOUNT` | Where the transit engine is mounted. Default: `transit` |
+
+madAuth finds its keys by their names, after the host of `MADAUTH_ISSUER` with `-` for every other character (e.g. `auth-example-com` for `https://auth.example.com`):
+
+| Key | Type | For |
+| --- | --- | --- |
+| `madauth-<deployment>-signing` | `ecdsa-p256` | The tokens (ES256) |
+| `madauth-<deployment>-mac` | `aes256-gcm96` | Hashing the codes, with the HMAC key every transit key has beside it (the type `hmac` doesn't tell when its versions were made, which the rotation needs) |
+| `madauth-<deployment>-encryption` | `aes256-gcm96` | The secrets, bound to their purpose (`associated_data`) |
+| `madauth-<deployment>-webhook` | `ed25519` | Optional: the webhook calls (`v1a`), see [Webhook signing key](#webhook-signing-key) |
+| `madauth-<deployment>-signing-rsa` | `rsa-2048` | Optional: ID tokens in RS256, see [RS256 ID tokens](#rs256-id-tokens) |
+
+**1. Create the keys**, once, as an admin of Vault (with OpenBao, `bao` instead of `vault`). madAuth doesn't start while a required one is missing, and never creates one itself:
+
+```bash
+D=auth-example-com
+vault secrets enable transit
+vault write transit/keys/madauth-$D-signing type=ecdsa-p256 auto_rotate_period=8760h
+vault write transit/keys/madauth-$D-mac type=aes256-gcm96 auto_rotate_period=8760h
+vault write transit/keys/madauth-$D-encryption type=aes256-gcm96 auto_rotate_period=8760h
+vault write transit/keys/madauth-$D-webhook type=ed25519 auto_rotate_period=8760h
+```
+
+Leave `exportable` and `allow_plaintext_backup` off (the default), so nobody can take a key out of Vault; back up Vault's storage instead: without these keys, the stored authenticator apps, recovery codes and provider secrets are of no use.
+
+**2. Give the server this policy**, with your deployment's name, and nothing more. Not `create` on `encrypt`, with which Vault makes a missing key, and no rule with a `*`, which could take in the keys of another deployment:
+
+```hcl
+path "transit/keys/madauth-<deployment>-signing" { capabilities = ["read"] }
+path "transit/keys/madauth-<deployment>-signing-rsa" { capabilities = ["read"] }
+path "transit/keys/madauth-<deployment>-mac" { capabilities = ["read"] }
+path "transit/keys/madauth-<deployment>-webhook" { capabilities = ["read"] }
+path "transit/keys/madauth-<deployment>-encryption" { capabilities = ["read"] }
+path "transit/sign/madauth-<deployment>-signing" { capabilities = ["update"] }
+path "transit/sign/madauth-<deployment>-signing-rsa" { capabilities = ["update"] }
+path "transit/sign/madauth-<deployment>-webhook" { capabilities = ["update"] }
+path "transit/hmac/madauth-<deployment>-mac" { capabilities = ["update"] }
+path "transit/encrypt/madauth-<deployment>-encryption" { capabilities = ["update"] }
+path "transit/decrypt/madauth-<deployment>-encryption" { capabilities = ["update"] }
+path "auth/token/lookup-self" { capabilities = ["read"] }
+path "auth/token/renew-self" { capabilities = ["update"] }
+```
+
+The last two let a `VAULT_TOKEN` be renewed. Someone who breaks into the server can use the keys only while they are in (and their token is valid), never take them away; Vault's audit log has every use.
+
+**3. Give the server a token** with that policy, in one of three ways:
+
+- **On Kubernetes, `VAULT_KUBERNETES_ROLE`**: madAuth logs in with the pod's service account token, so there is no secret to hand out, and again when half of the Vault token's time is over. The role binds the service account to the policy: `vault write auth/kubernetes/role/madauth bound_service_account_names=madauth bound_service_account_namespaces=<namespace> token_policies=madauth token_ttl=1h`.
+- **`VAULT_TOKEN_FILE`** with [Vault Agent](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent) (or OpenBao Agent), which logs in with any auth method (AppRole, a cloud's identity, certificates) and writes the token to a file. madAuth reads the file for every call, so a new token is used at once.
+- **`VAULT_TOKEN`**, a [periodic token](https://developer.hashicorp.com/vault/docs/concepts/tokens#periodic-tokens): `vault token create -orphan -policy=madauth -period=768h`. madAuth renews it when half of its period is over, but only while it is used: a server without a request for the whole period loses it. It is a secret in a variable, so prefer the other two. madAuth warns at the start about a token that can't be renewed.
+
+**A certificate of your own CA:** set Node's `NODE_EXTRA_CA_CERTS=<path of the CA's PEM file>`; `VAULT_CACERT` and `VAULT_SKIP_VERIFY` are not read. madAuth doesn't follow redirects, which would take the token along: with several Vault nodes, use the address of a load balancer (standby nodes forward the requests by default).
+
+**Rotation** needs nothing beside Vault. `auto_rotate_period=8760h` gives each key a new version once a year; `vault write -f transit/keys/<name>/rotate` does at once. madAuth reads the keys when it starts and every five minutes after, and decides by the versions' age:
+
+- A new version is published first, and signs and hashes once it is two hours old, since backends may cache the list of signing keys for an hour. Until then the version before does.
+- An old signing version verifies until the sessions it signed can't be renewed any more: `SESSION_RENEWAL_TTL` and a day after the next one began to sign. The RS256 key the same way; an old webhook version a day. madAuth then ignores it, though it stays in Vault.
+- Old hash versions stay, since recovery codes may be kept for years.
+- The encryption key's new version is used at once, and Vault decrypts with the old ones. A stored secret moves to the new version at its next use.
+
+**After a suspected leak** of a key (not of the server's token, which you revoke), rotate it and take the versions before away; the version that is left is used at once. Then restart every instance of madAuth, which otherwise accepts what the old version signed for up to five more minutes:
+
+```bash
+vault write -f transit/keys/madauth-$D-signing/rotate
+vault write transit/keys/madauth-$D-signing/config min_decryption_version=<the new version>
+```
+
+For the signing key this ends every session, for the hash key the recovery codes, for the encryption key the authenticator apps and provider secrets not used since the rotation. Otherwise leave `min_decryption_version` and `min_encryption_version` as they are.
+
+**When Vault is sealed or can't be reached,** madAuth doesn't start (your orchestrator starts it again). A running server keeps the public keys it has read: it goes on accepting sessions, and so do your backends, but signs nothing, so sign-ins and renewals fail with `500` until Vault is back. A call waits up to five seconds, and one that fails at once (no connection, or `412`, `429`, `502`, `503`, `504`) is tried again once. Run Vault with [high availability](https://developer.hashicorp.com/vault/docs/concepts/ha) and [auto-unseal](https://developer.hashicorp.com/vault/docs/concepts/seal#auto-unseal), close to madAuth: every signature, hash and encryption is one request.
+
+**Moving from `local` (or `aws-kms`) to `vault-transit`** is a clean cut, as [from `local` to `aws-kms`](#aws-kms): `MADAUTH_SIGNING_KEY` must be gone, every session ends, authenticator apps and recovery codes set up before stop working, stored GitHub tokens can't be revoked, and an admin enters the [providers'](#providers) client secrets again. Receivers of the webhook fetch the new public key by themselves.
+
 ### Signing key
 
 With `MADAUTH_KEY_SERVICE=local`, `MADAUTH_SIGNING_KEY` holds the keys: the signing key itself, and a hash key and an encryption key per purpose derived from it (HKDF). `init` writes a new key into `.env`. Otherwise, start the server without `MADAUTH_SIGNING_KEY` and the error message contains a freshly generated key to copy. You can also generate one directly:
@@ -142,7 +229,7 @@ After a suspected leak, skip the wait and put the new key alone. Every session e
 
 madAuth signs with ES256, also the tokens of the [OpenID Connect provider](#openid-connect-provider). Some relying parties only verify RS256, the algorithm OpenID Connect names as its default; for them a deployment can have an RS256 key besides its ES256 keys, which signs nothing but the ID tokens of the clients an admin set to RS256. Without such a client there is no need for it.
 
-1. **Add the key.** With `MADAUTH_KEY_SERVICE=local`, generate one with `npx @madauth/server generate-key --rs256` and put it into the set of `MADAUTH_SIGNING_KEY`, after the ES256 keys: `{"keys":[<ES256 key>,<RS256 key>]}` (the ES256 keys sign everything else and derive the hash and encryption keys, so at least one of them stays). With `aws-kms`, run `npx @madauth/server kms-setup --rs256`, or set `rs256Signing: true` in the [AWS template](../deploy/aws/README.md): it creates `alias/madauth/<deployment>/signing-rsa` next to the other keys, and the rotation includes it from then on. `/.well-known/jwks.json` publishes the RS256 keys after the ES256 ones, and the discovery document's `id_token_signing_alg_values_supported` lists `RS256` once a key is there.
+1. **Add the key.** With `MADAUTH_KEY_SERVICE=local`, generate one with `npx @madauth/server generate-key --rs256` and put it into the set of `MADAUTH_SIGNING_KEY`, after the ES256 keys: `{"keys":[<ES256 key>,<RS256 key>]}` (the ES256 keys sign everything else and derive the hash and encryption keys, so at least one of them stays). With `aws-kms`, run `npx @madauth/server kms-setup --rs256`, or set `rs256Signing: true` in the [AWS template](../deploy/aws/README.md): it creates `alias/madauth/<deployment>/signing-rsa` next to the other keys, and the rotation includes it from then on. With `vault-transit`, create the key `madauth-<deployment>-signing-rsa` (`vault write transit/keys/madauth-<deployment>-signing-rsa type=rsa-2048 auto_rotate_period=8760h`); madAuth finds it within five minutes. `/.well-known/jwks.json` publishes the RS256 keys after the ES256 ones, and the discovery document's `id_token_signing_alg_values_supported` lists `RS256` once a key is there.
 2. **Set the client to RS256:** `Madauth.admin.updateClient(id, { idTokenAlg: 'RS256' })` (or `addClient({ …, idTokenAlg: 'RS256' })`), OpenID Connect's `id_token_signed_response_alg`. Without an RS256 key in the key service, it is refused with `invalid_client`. The client's ID tokens, also refreshed ones, are signed with the RS256 key from then on; its access tokens and everything else stay ES256. `idTokenAlg: 'ES256'` switches back.
 
 Rotating the RS256 key works like the ES256 keys': in `MADAUTH_SIGNING_KEY`, put the new RS256 key before the old one; the old one can go once the ID tokens it signed have expired (an hour, but a client may keep one as `id_token_hint` for its sign-out, which also takes an expired one it can still verify). With a client set to RS256 whose key was removed (or, in KMS, disabled: the server logs it and runs on without RS256), the token endpoint answers `server_error` before it uses the code up, until the key is back or the client is set to ES256.
@@ -153,6 +240,7 @@ The webhook calls are signed with an Ed25519 key of the key service (Standard We
 
 - **`MADAUTH_KEY_SERVICE=local`:** an Ed25519 JWK in the set of `MADAUTH_SIGNING_KEY`, after the ES256 keys: `{"keys":[<ES256 key>,<Ed25519 key>]}`. `init` writes one, and the error message for a missing `MADAUTH_SIGNING_KEY` contains one; otherwise generate it with `npx @madauth/server generate-key --ed25519`. It signs nothing else, and nothing is derived from it.
 - **`MADAUTH_KEY_SERVICE=aws-kms`:** the KMS key under `alias/madauth/<deployment>/webhook` (`ECC_NIST_EDWARDS25519`), which signs with `ED25519_SHA_512` and `MessageType` `RAW`, so the private key never leaves KMS. `kms-setup` creates it (unless `--no-webhook`), and the [AWS template](../deploy/aws/README.md) does for a webhook receiver without AWS IAM; the server's role needs only the `kms:Sign` and `kms:GetPublicKey` it already has on its deployment's keys. KMS signs Ed25519 only as the message is, at most 4096 bytes of `<id>.<timestamp>.<body>`, so madAuth keeps every call below that (see [The size of a call](#the-size-of-a-call)). Only data stored before those limits (claims over 1024 bytes, see [Claims](#claims)) can still make a longer call: madAuth then sends it with its `v1` signatures alone, if `WEBHOOK_SECRET` is set, and otherwise not at all (logged like a failed call), until the data is changed.
+- **`MADAUTH_KEY_SERVICE=vault-transit`:** the key `madauth-<deployment>-webhook` (`ed25519`) in Vault or OpenBao, see [Vault and OpenBao](#vault-and-openbao). Restart madAuth after creating it. There is no limit of 4096 bytes there.
 - **Another cloud's key service** (a [key service of your own](#key-service)) implements `webhookKeys()` and `signWebhook()`. Google Cloud KMS signs pure Ed25519 (`EC_SIGN_ED25519`); Azure Key Vault has no Ed25519 keys (only the NIST curves and P-256K), so there the webhook key stays a local one, or the receiver checks `WEBHOOK_SECRET` or AWS IAM instead.
 
 **Several keys.** Every Ed25519 key in the set is published, and the first one signs; each call carries one `v1a` signature, by that key alone. Receivers fetch the list again when a call's signature matches none of the keys they have (`verifyWebhook` does, at most every 30 seconds), so a new key is accepted as soon as it signs. Still, a cache in between (`Cache-Control: max-age=300`) may answer the old list for five minutes, so rotate in two steps:
@@ -160,7 +248,7 @@ The webhook calls are signed with an Ed25519 key of the key service (Standard We
 1. **Publish the new key.** Add it after the current one, which still signs: `{"keys":[<ES256 key>,<current Ed25519 key>,<new Ed25519 key>]}`, deploy it to every instance and wait five minutes.
 2. **Let it sign.** Put it before the old one, deploy again, and remove the old one once the calls it signed are checked: a few minutes, `verifyWebhook` takes calls up to five minutes old.
 
-After a suspected leak, put the new key alone; receivers fetch the list again at the first call it signs. In KMS, the rotation does this by itself once a year (see [AWS KMS](#aws-kms)).
+After a suspected leak, put the new key alone; receivers fetch the list again at the first call it signs. In KMS and in Vault, the rotation does this by itself once a year (see [AWS KMS](#aws-kms), [Vault and OpenBao](#vault-and-openbao)).
 
 ## Providers
 
@@ -465,7 +553,7 @@ import { openPostgresAdapter } from '@madauth/server/postgres';
 await start({ store: await openPostgresAdapter(process.env.PG_URL!, { pool: { max: 5 } }) });
 ```
 
-On Kubernetes, the image runs as the numeric user `1000`, so `runAsNonRoot` works, and it runs with `readOnlyRootFilesystem`: with Postgres, madAuth writes no files. Use `GET /health` for the readiness probe: it answers without asking the database, so a failover doesn't take every instance out of the Service at once. Every instance needs the same `MADAUTH_SIGNING_KEY` (or the same [AWS KMS](#aws-kms) keys).
+On Kubernetes, the image runs as the numeric user `1000`, so `runAsNonRoot` works, and it runs with `readOnlyRootFilesystem`: with Postgres, madAuth writes no files. Use `GET /health` for the readiness probe: it answers without asking the database, so a failover doesn't take every instance out of the Service at once. Every instance needs the same `MADAUTH_SIGNING_KEY` (or the same keys in [AWS KMS](#aws-kms) or [Vault](#vault-and-openbao)).
 
 ### MySQL and MariaDB
 
@@ -647,7 +735,7 @@ export { default } from '@madauth/server/cloudflare';
 
 Not available on Workers:
 
-- **`MADAUTH_KEY_SERVICE=aws-kms`** and **`WEBHOOK_AUTH=aws-iam`**: a Worker has no AWS role. Use `local`, with the key as a secret; the receiver checks the `v1a` signature or `WEBHOOK_SECRET`.
+- **`MADAUTH_KEY_SERVICE=aws-kms`** and **`WEBHOOK_AUTH=aws-iam`**: a Worker has no AWS role. Use [`vault-transit`](#vault-and-openbao) with `VAULT_TOKEN` as a secret (a Worker has no files for the other two ways, and must reach Vault over the internet with a public certificate), or `local`, with the key as a secret; the receiver checks the `v1a` signature or `WEBHOOK_SECRET`.
 - **`sqlite:`, `postgres://`, `mysql://` and `dynamodb:`** as `DATABASE_URL`. Postgres and MySQL through Hyperdrive are open ([#100](https://github.com/inouiw/madAuth/issues/100)): by default Hyperdrive answers queries from a cache, so an ended session could go on and a wrong code not be counted. Another database takes a [store adapter of your own](#registering-your-adapter).
 
 ### Your own Node server
@@ -782,7 +870,7 @@ The calls contain e-mail links and codes, so `WEBHOOK_URL` must be https, except
 
 A deployment from before madAuth signed `v1a` has `WEBHOOK_SECRET`, and its receiver checks `v1`. Nothing changes for it until it adds a webhook key; then it can move without a gap, and without a breaking upgrade:
 
-1. **Add the webhook key** and restart madAuth: with `local`, `npx @madauth/server generate-key --ed25519` into the set of `MADAUTH_SIGNING_KEY` (`{"keys":[<your ES256 key>,<Ed25519 key>]}`); with `aws-kms`, `npx @madauth/server kms-setup` (or deploy the AWS template, which adds it by itself). Every call now carries both signatures, `v1a` and `v1`, in its one `webhook-signature` header; the receiver still checks `v1` and skips `v1a`. `/.well-known/webhook-keys.json` lists the key.
+1. **Add the webhook key** and restart madAuth: with `local`, `npx @madauth/server generate-key --ed25519` into the set of `MADAUTH_SIGNING_KEY` (`{"keys":[<your ES256 key>,<Ed25519 key>]}`); with `aws-kms`, `npx @madauth/server kms-setup` (or deploy the AWS template, which adds it by itself); with `vault-transit`, [the key in Vault](#vault-and-openbao). Every call now carries both signatures, `v1a` and `v1`, in its one `webhook-signature` header; the receiver still checks `v1` and skips `v1a`. `/.well-known/webhook-keys.json` lists the key.
 2. **Let the receiver check `v1a`**, with the secret still accepted: `verifyWebhook({ keys: webhookKeys('<MADAUTH_ISSUER>/.well-known/webhook-keys.json'), secret: process.env.WEBHOOK_SECRET }, …)`, or for the receivers of [madAuth-webhooks](https://github.com/inouiw/madAuth-webhooks), `WEBHOOK_KEYS_URL` next to `WEBHOOK_SECRET`. Check its log: the calls are accepted.
 3. **Remove `WEBHOOK_SECRET`** (and `WEBHOOK_PREVIOUS_SECRET`) from madAuth and restart it: the calls carry `v1a` alone.
 4. **Remove the secret from the receiver**, which checks `v1a` alone from then on. The secret is gone from both sides.

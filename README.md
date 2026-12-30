@@ -9,7 +9,7 @@ A self-hostable alternative to Cognito / Auth0: run the madAuth server in your o
 - **Small in the browser.** The sign-in dialog with every sign-in method adds about 68 kB (gzipped) to your app, Lit included. With your own login screen, `@madauth/web/client` is about 24 kB. The password-strength check loads only on a screen that asks for a new password.
 - **Any framework.** The dialog is a standard web component: plain HTML, React, Angular, Vue, Svelte and Capacitor apps.
 - **Your infrastructure.** Node, Docker, AWS Lambda, Azure Functions or Cloudflare Workers; SQLite, Postgres, MySQL, MariaDB, DynamoDB, Cloudflare D1 or a store of your own. The AWS Lambda bundle is one file of under 4 MB, without `node_modules`. See [the table below](#runs-on-your-infrastructure).
-- **Keys outside the process.** On AWS, madAuth's signing, hashing and encryption keys can stay in AWS KMS and never leave it: someone who breaks into the server can't take them away. The AWS template creates and rotates them. See [Key service](docs/server.md#key-service).
+- **Keys outside the process.** madAuth's signing, hashing and encryption keys can stay in AWS KMS, or in HashiCorp Vault or OpenBao, and never leave it: someone who breaks into the server can't take them away. On AWS, the template creates and rotates them. See [Key service](docs/server.md#key-service).
 - **Secure by default.** Failed sign-ins are slowed down per account, answers don't reveal which addresses have an account, and sensitive changes (a new sign-in method, a new address, removing the second factor, deleting the account) need a sign-in within the last two minutes. Webhooks are signed with an Ed25519 key that receivers check with its public key alone (or, on AWS, with IAM), so no secret is shared. The container runs as an unprivileged user, and the `docker-compose.yml` adds a read-only file system and no Linux capabilities. See [Password security](docs/password-security.md) and [Hardening](docs/server.md#hardening).
 - **MIT licensed.**
 
@@ -57,6 +57,7 @@ Other applications (Grafana, Nextcloud, internal tools, native and command-line 
 | | MongoDB, Azure Cosmos DB, Google Firestore (built in) | open ([#102](https://github.com/inouiw/madAuth/issues/102)) |
 | Keys | In the server's memory, from `MADAUTH_SIGNING_KEY` | available |
 | | AWS KMS | available |
+| | HashiCorp Vault and OpenBao (transit engine) | available |
 | | A key service of your own, passed to `createApp` | available |
 | | Azure Key Vault, Google Cloud KMS (built in) | open ([#74](https://github.com/inouiw/madAuth/issues/74)) |
 | E-mail and SMS (a [webhook receiver](https://github.com/inouiw/madAuth-webhooks) sends them) | Development receiver that prints them | available |

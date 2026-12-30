@@ -16,9 +16,12 @@
 // only uses them, and may use only keys with its deployment's aliases, which it can't create. See "AWS KMS" in
 // docs/server.md.
 import { createHash, createPublicKey } from 'node:crypto';
-import { calculateJwkThumbprint, type JWK } from 'jose';
+import type { JWK } from 'jose';
+import { keepKeys } from './key-refresh.js';
 import type { EncryptionPurpose, KeyService } from './key-service.js';
-import { RSA_SIGNING_ALG, SIGNING_ALG, WEBHOOK_ALG, publicSigningJwk, publicWebhookJwk, thumbprintMembers, type SigningAlg } from './keys.js';
+import { RSA_SIGNING_ALG, SIGNING_ALG, WEBHOOK_ALG, publishedJwk, type SigningAlg } from './keys.js';
+
+export { deploymentOf } from './key-service.js';
 
 /** The KMS operations madAuth uses; {@link kmsFromSdk} makes them from the AWS SDK, tests from a stand-in. */
 export interface Kms {
@@ -55,11 +58,6 @@ export type KmsKeyKind = 'signing' | 'signing-rsa' | 'mac' | 'webhook' | 'encryp
 
 /** The kinds that get a successor at a rotation: all but the encryption key, which KMS rotates in place. */
 export type RotatedKind = Exclude<KmsKeyKind, 'encryption'>;
-
-/** The name of a deployment in the aliases: its MADAUTH_ISSUER's host, in the characters an alias allows. */
-export function deploymentOf(issuer: string): string {
-  return new URL(issuer).host.replace(/[^a-zA-Z0-9_-]/g, '-');
-}
 
 export const aliasPrefix = (deployment: string) => `alias/madauth/${deployment}`;
 
@@ -127,11 +125,8 @@ export function derToJose(der: Uint8Array): Uint8Array {
 }
 
 /** A public key from KMS (DER, SubjectPublicKeyInfo) as a JWK, with its thumbprint as `kid`. */
-async function publicJwk(spki: Uint8Array): Promise<JWK> {
-  const jwk = thumbprintMembers(createPublicKey({ key: Buffer.from(spki), format: 'der', type: 'spki' }).export({ format: 'jwk' }) as JWK);
-  const kid = await calculateJwkThumbprint(jwk);
-  return jwk.kty === 'OKP' ? publicWebhookJwk(jwk, kid) : publicSigningJwk(jwk, kid);
-}
+const publicJwk = (spki: Uint8Array): Promise<JWK> =>
+  publishedJwk(createPublicKey({ key: Buffer.from(spki), format: 'der', type: 'spki' }).export({ format: 'jwk' }) as JWK);
 
 /**
  * The longest message KMS signs as it is; a longer one is hashed here and sent as its digest, except for Ed25519,
@@ -141,9 +136,6 @@ export const MAX_RAW_MESSAGE = 4096;
 
 /** How the stored values encrypted by KMS start, to tell them from the local key service's (`v1.`). */
 const KMS_VALUE = 'kms1.';
-
-/** How often madAuth reads its keys again, so a rotation reaches every running instance. */
-const REFRESH_MS = 5 * 60 * 1000;
 
 interface State {
   verificationKeys: JWK[];
@@ -203,30 +195,7 @@ export async function createAwsKmsKeyService(kms: Kms, deployment: string): Prom
 
   const first = await load();
   if (typeof first === 'string') return { problem: first };
-  let state = first;
-  let loadedAt = Date.now();
-  let reading: Promise<void> | undefined;
-  const keep = (why: string) => console.error(`[madauth] Could not read the KMS keys again, so the ones read before stay: ${why}`);
-  const current = async (): Promise<State> => {
-    if (Date.now() - loadedAt >= REFRESH_MS) {
-      reading ??= load()
-        .then(
-          (next) => {
-            if (typeof next === 'string') return keep(next);
-            // The same list as before keeps its identity: tokens.ts builds its key set once per list.
-            const same = JSON.stringify(next.verificationKeys) === JSON.stringify(state.verificationKeys);
-            state = same ? { ...next, verificationKeys: state.verificationKeys } : next;
-          },
-          (e: Error) => keep(e.message),
-        )
-        .finally(() => {
-          loadedAt = Date.now();
-          reading = undefined;
-        });
-      await reading;
-    }
-    return state;
-  };
+  const { current } = keepKeys('KMS keys', first, load);
   const context = (purpose: EncryptionPurpose) => ({ madauth: deployment, purpose });
 
   const keyService: KeyService = {

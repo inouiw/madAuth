@@ -1,9 +1,11 @@
 import type { JWTVerifyGetKey } from 'jose';
-import { createLocalKeyService, parseSigningKeys, type KeyService } from './key-service.js';
+import { createLocalKeyService, deploymentOf, parseSigningKeys, type KeyService } from './key-service.js';
 import { generateSigningKey, generateWebhookKey } from './keys.js';
 import { isValidEmail, normalizeEmail } from './password.js';
 import type { MethodConfig } from './settings.js';
 import type { StoreAdapter } from './store/schema.js';
+import { createVault, type VaultAuth } from './vault.js';
+import { createVaultTransitKeyService } from './vault-transit.js';
 import {
   LOCAL_HOSTS,
   REQUIRED_EMAIL_TYPES,
@@ -132,6 +134,13 @@ export const envVars = {
   MADAUTH_ISSUER: true,
   MADAUTH_KEY_SERVICE: true,
   MADAUTH_SIGNING_KEY: false,
+  VAULT_ADDR: false,
+  VAULT_TOKEN: false,
+  VAULT_TOKEN_FILE: false,
+  VAULT_KUBERNETES_ROLE: false,
+  VAULT_KUBERNETES_MOUNT: false,
+  VAULT_NAMESPACE: false,
+  VAULT_TRANSIT_MOUNT: false,
   ALLOWED_ORIGINS: true,
   GOOGLE_CLIENT_ID: false,
   GOOGLE_CLIENT_SECRET: false,
@@ -153,6 +162,9 @@ export const envVars = {
   COOKIE_DOMAIN: false,
   CLIENT_IP_HEADER: false,
 } as const;
+
+/** Reads one of the variables; undefined if it is empty. */
+type Read = (name: keyof typeof envVars) => string | undefined;
 
 /** Instead of environment variables: your own store adapter. */
 export interface ConfigOverrides {
@@ -227,6 +239,8 @@ export interface Runtime {
   awsKmsKeyService(issuer: string): Promise<KeyService>;
   /** WEBHOOK_AUTH=aws-iam: signs the calls to `url`. */
   awsIamSigner(url: string): Promise<WebhookAuth>;
+  /** Reads a text file, e.g. VAULT_TOKEN_FILE; not there where there are no files. */
+  readTextFile?(path: string): Promise<string>;
 }
 
 /**
@@ -258,7 +272,21 @@ export async function readConfig(runtime: Runtime, env: Env, overrides: ConfigOv
   parseOrigin('MADAUTH_ISSUER', issuerValue);
   const issuer = issuerValue.replace(/\/+$/, '');
 
-  const keyService = await keyServiceFromEnv(runtime, read, issuer);
+  const ttlValue = read('SESSION_TTL');
+  const sessionTtlSeconds = ttlValue ? Number(ttlValue) : DEFAULT_SESSION_TTL;
+  if (!Number.isInteger(sessionTtlSeconds) || sessionTtlSeconds < 60) {
+    throw new ConfigError(`SESSION_TTL must be a whole number of seconds (at least 60) but is "${ttlValue}".`);
+  }
+  const renewalValue = read('SESSION_RENEWAL_TTL');
+  // A session token that outlives the default renewal time is renewable for as long as it lives.
+  const renewalTtlSeconds = renewalValue ? Number(renewalValue) : Math.max(DEFAULT_RENEWAL_TTL, sessionTtlSeconds);
+  if (!Number.isInteger(renewalTtlSeconds) || renewalTtlSeconds < sessionTtlSeconds) {
+    throw new ConfigError(
+      `SESSION_RENEWAL_TTL must be a whole number of seconds, not less than SESSION_TTL (${sessionTtlSeconds}), but is "${renewalValue}".`,
+    );
+  }
+
+  const keyService = await keyServiceFromEnv(runtime, read, issuer, renewalTtlSeconds);
 
   const allowedOrigins = require('ALLOWED_ORIGINS')
     .split(',')
@@ -284,19 +312,6 @@ export async function readConfig(runtime: Runtime, env: Env, overrides: ConfigOv
   // E-mail & password sign-in needs its e-mails sent, so it is on exactly when the webhook handles them.
   const sendsEmails = !!webhook && REQUIRED_EMAIL_TYPES.every((type) => webhook.events.has(type));
   const password = sendsEmails ? {} : undefined;
-  const ttlValue = read('SESSION_TTL');
-  const sessionTtlSeconds = ttlValue ? Number(ttlValue) : DEFAULT_SESSION_TTL;
-  if (!Number.isInteger(sessionTtlSeconds) || sessionTtlSeconds < 60) {
-    throw new ConfigError(`SESSION_TTL must be a whole number of seconds (at least 60) but is "${ttlValue}".`);
-  }
-  const renewalValue = read('SESSION_RENEWAL_TTL');
-  // A session token that outlives the default renewal time is renewable for as long as it lives.
-  const renewalTtlSeconds = renewalValue ? Number(renewalValue) : Math.max(DEFAULT_RENEWAL_TTL, sessionTtlSeconds);
-  if (!Number.isInteger(renewalTtlSeconds) || renewalTtlSeconds < sessionTtlSeconds) {
-    throw new ConfigError(
-      `SESSION_RENEWAL_TTL must be a whole number of seconds, not less than SESSION_TTL (${sessionTtlSeconds}), but is "${renewalValue}".`,
-    );
-  }
 
   const clientIpHeader = read('CLIENT_IP_HEADER')?.toLowerCase();
   if (clientIpHeader && !/^[a-z0-9-]+$/.test(clientIpHeader)) {
@@ -403,10 +418,11 @@ const REMOVED_TYPES: Record<string, string> = {
 };
 
 /**
- * The key service MADAUTH_KEY_SERVICE chooses: `aws-kms`, whose keys never leave KMS, or `local`, whose keys
- * (MADAUTH_SIGNING_KEY) are in the process's memory. There is no default: the operator chooses where the keys are.
+ * The key service MADAUTH_KEY_SERVICE chooses: `aws-kms` or `vault-transit`, whose keys never leave KMS or Vault, or
+ * `local`, whose keys (MADAUTH_SIGNING_KEY) are in the process's memory. There is no default: the operator chooses
+ * where the keys are.
  */
-async function keyServiceFromEnv(runtime: Runtime, read: (name: keyof typeof envVars) => string | undefined, issuer: string): Promise<KeyService> {
+async function keyServiceFromEnv(runtime: Runtime, read: Read, issuer: string, renewalTtlSeconds: number): Promise<KeyService> {
   const choice = read('MADAUTH_KEY_SERVICE');
   const signingKey = read('MADAUTH_SIGNING_KEY');
   if (choice === 'aws-kms') {
@@ -419,10 +435,20 @@ async function keyServiceFromEnv(runtime: Runtime, read: (name: keyof typeof env
     }
     return runtime.awsKmsKeyService(issuer);
   }
+  if (choice === 'vault-transit') {
+    if (signingKey) {
+      throw new ConfigError(
+        'MADAUTH_SIGNING_KEY is set, but with MADAUTH_KEY_SERVICE=vault-transit the keys are in Vault and in no variable: remove it. ' +
+          'What the switch ends is in "Vault and OpenBao" in docs/server.md.',
+      );
+    }
+    return vaultKeyService(runtime, read, issuer, renewalTtlSeconds);
+  }
   if (choice !== 'local') {
     throw new ConfigError(
-      (choice ? `MADAUTH_KEY_SERVICE must be aws-kms or local, but is "${choice}". ` : 'MADAUTH_KEY_SERVICE is not set. ') +
-        'Choose where madAuth keeps its keys: aws-kms (in AWS KMS, where they never leave it; the AWS template sets it up) or ' +
+      (choice ? `MADAUTH_KEY_SERVICE must be aws-kms, vault-transit or local, but is "${choice}". ` : 'MADAUTH_KEY_SERVICE is not set. ') +
+        'Choose where madAuth keeps its keys: aws-kms (in AWS KMS, where they never leave it; the AWS template sets it up), ' +
+        'vault-transit (the same in HashiCorp Vault or OpenBao) or ' +
         `local (MADAUTH_SIGNING_KEY, in the server's memory${signingKey ? ': set MADAUTH_KEY_SERVICE=local to keep using yours' : ''}). ` +
         'See "Key service" in docs/server.md.',
     );
@@ -441,9 +467,53 @@ async function keyServiceFromEnv(runtime: Runtime, read: (name: keyof typeof env
   }
   console.warn(
     "[madauth] MADAUTH_KEY_SERVICE=local: madAuth's keys are in this process's memory, where whoever can read it can read them " +
-      'and sign sessions for anyone. A key service keeps them out, e.g. MADAUTH_KEY_SERVICE=aws-kms: see "Key service" in docs/server.md.',
+      'and sign sessions for anyone. A key service keeps them out, e.g. MADAUTH_KEY_SERVICE=aws-kms or vault-transit: see "Key service" in docs/server.md.',
   );
   return createLocalKeyService(signingKeys.keys);
+}
+
+/** The margin an old signing key gets beyond the last session it signed, e.g. for clocks that differ. */
+const RETIRE_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+/** MADAUTH_KEY_SERVICE=vault-transit: the variables have the names Vault's own tools use, where those have one. */
+async function vaultKeyService(runtime: Runtime, read: Read, issuer: string, renewalTtlSeconds: number): Promise<KeyService> {
+  const see = 'See "Vault and OpenBao" in docs/server.md.';
+  const address = read('VAULT_ADDR')?.replace(/\/+$/, '');
+  if (!address) throw new ConfigError(`MADAUTH_KEY_SERVICE=vault-transit needs VAULT_ADDR, e.g. https://vault.example.com:8200. ${see}`);
+  if (!isServiceUrl(address)) throw new ConfigError(`VAULT_ADDR must be an https URL (http only for localhost) but is "${address}": madAuth sends its token there. ${see}`);
+  const mount = mountOf('VAULT_TRANSIT_MOUNT', read('VAULT_TRANSIT_MOUNT') ?? 'transit');
+  const made = await createVaultTransitKeyService(
+    createVault(
+      { address, namespace: read('VAULT_NAMESPACE'), auth: vaultAuth(runtime, read, see) },
+      { fetch: (input, init) => fetch(input, init), readTextFile: async (path) => (await runtime.readTextFile?.(path)) ?? '' },
+    ),
+    { deployment: deploymentOf(issuer), mount, retireAfterMs: renewalTtlSeconds * 1000 + RETIRE_MARGIN_MS },
+  );
+  if ('problem' in made) throw new ConfigError(`MADAUTH_KEY_SERVICE=vault-transit: ${made.problem}. ${see}`);
+  return made.keyService;
+}
+
+/** The one way madAuth gets its Vault token. */
+function vaultAuth(runtime: Runtime, read: Read, see: string): VaultAuth {
+  const given = (['VAULT_TOKEN', 'VAULT_TOKEN_FILE', 'VAULT_KUBERNETES_ROLE'] as const).filter((name) => read(name));
+  if (given.length !== 1) {
+    throw new ConfigError(
+      `MADAUTH_KEY_SERVICE=vault-transit needs one of VAULT_TOKEN, VAULT_TOKEN_FILE and VAULT_KUBERNETES_ROLE, but ${given.length ? `${given.join(' and ')} are set` : 'none is set'}. ${see}`,
+    );
+  }
+  const token = read('VAULT_TOKEN');
+  if (token) return { token };
+  if (!runtime.readTextFile) throw new ConfigError(`${given[0]} is not available on Cloudflare Workers, which have no files: use VAULT_TOKEN, as a secret of the Worker. ${see}`);
+  const tokenFile = read('VAULT_TOKEN_FILE');
+  if (tokenFile) return { tokenFile };
+  return { kubernetesRole: read('VAULT_KUBERNETES_ROLE')!, mount: mountOf('VAULT_KUBERNETES_MOUNT', read('VAULT_KUBERNETES_MOUNT') ?? 'kubernetes') };
+}
+
+/** The path something is mounted at in Vault, without slashes around it. */
+function mountOf(name: string, value: string): string {
+  const mount = value.replace(/^\/+|\/+$/g, '');
+  if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(mount)) throw new ConfigError(`${name} must be the path of a mount in Vault, e.g. transit, but is "${value}".`);
+  return mount;
 }
 
 
@@ -541,7 +611,7 @@ async function webhookSigning(
       'The webhook calls need a signature, but the key service has no webhook key and WEBHOOK_SECRET is not set. Add an Ed25519 key, ' +
         'whose public key receivers fetch from /.well-known/webhook-keys.json: with MADAUTH_KEY_SERVICE=local, generate one with ' +
         'npx @madauth/server generate-key --ed25519 and add it to the set in MADAUTH_SIGNING_KEY ({"keys":[<signing key>,<webhook key>]}); ' +
-        'with aws-kms, run npx @madauth/server kms-setup (the AWS template creates it). Or, for a receiver that checks a shared secret, ' +
+        'with aws-kms, run npx @madauth/server kms-setup (the AWS template creates it); with vault-transit, create the key madauth-<deployment>-webhook. Or, for a receiver that checks a shared secret, ' +
         `set WEBHOOK_SECRET, e.g. this newly generated one:\n\nWEBHOOK_SECRET=${generateWebhookSecret()}\n\nSee "Signatures" in docs/server.md.`,
     );
   }
