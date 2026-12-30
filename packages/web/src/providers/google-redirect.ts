@@ -15,6 +15,9 @@ const buttonColors = {
   dark: { background: '#131314', color: '#e3e3e3', border: '#8e918f' },
 };
 
+/** Google's look in madAuth's own button, and its mark in the methods view (with `GoogleFedcm` too, whose button is Google's own). */
+export const GOOGLE_BRAND = { logo: GOOGLE_LOGO, colors: buttonColors, font: "500 14px/20px Roboto, 'Google Sans', Arial, sans-serif" };
+
 /**
  * Google sign-in with the server-side authorization-code flow (like Cognito): the browser is redirected
  * to Google and back, and the madAuth server exchanges the code. Needs a Google provider with a client secret on the server.
@@ -22,6 +25,7 @@ const buttonColors = {
  */
 export class GoogleRedirect implements SignInProvider {
   readonly method = 'google' as const;
+  readonly brand = GOOGLE_BRAND;
   #ctx?: ProviderContext;
 
   async setup(ctx: ProviderContext): Promise<Result> {
@@ -40,7 +44,7 @@ export class GoogleRedirect implements SignInProvider {
     return renderRedirectButton(container, options, {
       ctx: this.#ctx!,
       method: 'google',
-      style: { logo: GOOGLE_LOGO, colors: buttonColors, font: "500 14px/20px Roboto, 'Google Sans', Arial, sans-serif" },
+      style: this.brand,
     });
   }
 

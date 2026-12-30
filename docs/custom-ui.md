@@ -371,7 +371,14 @@ With `policy.signUp`, `signUp({ email, name? })` creates an account that signs i
 | Method | Resolves to | Errors |
 | --- | --- | --- |
 | `list()` | `{ methods: [{ id, method, signIn, removable, createdAt, email?, name?, lastUsedAt? }], secondFactors, preferredSecondFactor }`: `secondFactors` are the user's second factors that are on (`passkey`, `authenticator`, `sms`), in the order a sign-in asks for them; `preferredSecondFactor` is the one the user chose to come first, or null | `no_session` |
+| `overview()` | `{ signInMethods, secondFactor, recovery }`: every method and second factor the server offers, whether the user has it or not, with the user's own; see below | `no_session` |
 | `remove(id)` | — | `only_method` (the user's last way in), `required_by_policy`, `reauth_required`, `method_not_found`, `no_session` |
+
+`overview()` has what the rows of madAuth's own methods dialog show, for an account page of your own:
+
+- `signInMethods`: `[{ method, name?, signIn, canAdd, entries }]`, the methods that sign in here, and those the user has that no longer do (`signIn: false`). `entries` are the user's own as in `list()` (several passkeys, one of any other method, or none), but the last way to sign in is not `removable`. `name` is a provider's name. A passkey or the app that is only a second factor is not here.
+- `secondFactor`: null when no sign-in method asks for one, else `{ status, askedBy, factors, preferred }`. `status` is `required` (a method the user has always asks for one), `enabled` (the user has one) or `off`; `askedBy` lists the methods that ask; `factors` is `[{ factor, configured, canAdd, entries, phone? }]` with the phone number masked.
+- `recovery`: `{ codesLeft }` for a user with the authenticator app (`codesLeft` is null when it could not be read), else null.
 
 A user adds a method with its own call: `Madauth.passkey.add()`, `Madauth.password.add({ password })`, `Madauth.emailLink.add()`, a provider's button with `purpose: 'link'` (Google, GitHub, `Madauth.provider(id)`), or the app's setup. Adding and removing need a sign-in within the last two minutes: otherwise they fail with `reauth_required`, and the user signs in again first. The authenticator app is removed with `Madauth.authenticator.remove`, gets new recovery codes with `newRecoveryCodes` and is replaced with `startSetup`, all of which take a code from it (or a recovery code); `status()` says how many recovery codes are left. See [Several sign-in methods](sign-in-methods.md).
 

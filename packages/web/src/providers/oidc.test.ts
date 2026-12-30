@@ -114,8 +114,10 @@ describe('OpenID Connect providers', () => {
     void Madauth.showManageSignInMethodsDialog();
     await settle();
 
-    expect($$('[data-purpose="link"]').map((slot) => slot.dataset.button)).toEqual(['gitlab']);
-    expect($('.gitlab-slot button')?.textContent).toBe('Connect GitLab');
+    expect($$('[data-action="connect"]').map((button) => button.dataset.add)).toEqual(['gitlab']);
+    expect($('[data-method="gitlab"] .status')?.textContent).toBe('Not set up');
+    expect($('[data-method="gitlab"] [data-action="connect"]')?.textContent).toBe('Connect');
+    expect($('[data-method="gitlab"] [data-action="connect"]')?.getAttribute('aria-label')).toBe('Connect GitLab');
 
     resetAll();
     const connected = gitlabServer();
@@ -128,7 +130,8 @@ describe('OpenID Connect providers', () => {
     expect($('.method[data-method="gitlab"] .label')?.textContent).toBe('GitLab');
     expect($('.method[data-method="gitlab"] .hint')?.textContent).toBe(grace.email);
     expect($('.method[data-method="gitlab"] svg')).not.toBeNull();
-    expect($('[data-purpose="link"]')).toBeNull();
+    expect($('[data-method="gitlab"] .status')?.textContent).toBe('Configured');
+    expect($('[data-action="connect"]')).toBeNull();
   });
 
   it('O6: the dialog names the provider where it names methods: what a second factor does, and the forgotten password', async () => {

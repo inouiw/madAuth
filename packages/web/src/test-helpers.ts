@@ -479,7 +479,7 @@ export function fakeServer(): FakeServer {
         const account = server.accounts.get(user);
         const methods = [
           ...(account?.password ? [{ id: 'acc_password', method: 'password', signIn: true, removable: true, createdAt: 1 }] : []),
-          ...[...(server.linked.get(user) ?? [])].map((method) => ({ id: `acc_${method}`, method, signIn: true, removable: true, createdAt: 1, ...(method === 'email-link' ? {} : { email: user }) })),
+          ...[...(server.linked.get(user) ?? [])].map((method) => ({ id: `acc_${method}`, method, signIn: method !== 'email-link' || server.methods['email-link'], removable: true, createdAt: 1, ...(method === 'email-link' ? {} : { email: user }) })),
           ...(server.authenticators.has(user) ? [{ id: 'acc_authenticator', method: 'authenticator', signIn: server.methods.authenticator, removable: false, createdAt: 1 }] : []),
           ...passkeysOf(user).map((p) => ({ id: p.id, method: 'passkey', signIn: !!server.passkey?.signIn, removable: true, createdAt: 1, name: p.name, lastUsedAt: 0 })),
         ];

@@ -18,6 +18,8 @@ const buttonColors = {
  */
 export class Apple implements SignInProvider {
   readonly method = 'apple';
+  /** The button's look; the methods view shows the mark next to the provider's name. */
+  readonly brand = { logo: APPLE_LOGO, colors: buttonColors, font: "600 14px/20px -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif" };
   #ctx?: ProviderContext;
 
   async setup(ctx: ProviderContext): Promise<Result> {
@@ -33,7 +35,7 @@ export class Apple implements SignInProvider {
     return renderRedirectButton(container, options, {
       ctx: this.#ctx!,
       method: this.method,
-      style: { logo: APPLE_LOGO, colors: buttonColors, font: "600 14px/20px -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif" },
+      style: this.brand,
     });
   }
 

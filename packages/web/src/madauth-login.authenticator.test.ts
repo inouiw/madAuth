@@ -509,8 +509,10 @@ describe('the setup with a sign-in that is no longer recent', () => {
 });
 
 describe('the app in the methods dialog', () => {
-  /** Grace, signed in with a password and the app, on the methods view; the app's view opened. */
-  async function openApp(codesLeft = RECOVERY_CODES.length) {
+  const NEW_CODES = '[data-row="recovery"] [data-action="new-codes"]';
+
+  /** Grace, signed in with a password and the app, on the methods view. */
+  async function openMethods(codesLeft = RECOVERY_CODES.length) {
     const server = fakeServer();
     server.policy.password = 'optional';
     server.user = grace;
@@ -521,17 +523,24 @@ describe('the app in the methods dialog', () => {
     document.addEventListener('madauth-authenticator-enabled', (e) => events.push(e.type));
     void Madauth.showManageSignInMethodsDialog();
     await settle();
-    await click('.method[data-method="authenticator"] [data-action="manage-app"]');
     return { server, events };
   }
 
-  it('D18: shows the recovery codes left, and makes new ones with a code from the app', async () => {
-    const { server, events } = await openApp();
-
+  /** The same, with the app's view opened. */
+  async function openApp() {
+    const opened = await openMethods();
+    await click('[data-factor="authenticator"] [data-action="manage-app"]');
     expect(text('h2')).toBe('Authenticator app');
-    expect(text('[data-codes-left]')).toBe('10 recovery codes left.');
+    return opened;
+  }
+
+  it('D18: shows the recovery codes left, and makes new ones with a code from the app', async () => {
+    const { server, events } = await openMethods();
+
+    expect(text('.recovery h3')).toBe('Recovery');
+    expect(text('[data-codes-left]')).toBe('10 left.');
     expect($('[part="warning"]')).toBeNull();
-    await click('[data-action="app-codes"]');
+    await click(NEW_CODES);
     expect(text('h2')).toBe('New recovery codes');
     expect(text('.lead')).toBe('Enter a code from your app. Your current recovery codes stop working.');
     fill({ code: '000000' });
@@ -544,16 +553,16 @@ describe('the app in the methods dialog', () => {
     const fresh = server.recoveryCodes.get('grace@example.com')!;
     expect($$('[part="codes"] code').map((code) => code.textContent)).toEqual(fresh);
     await click('[data-action="saved"]');
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('New recovery codes are ready. The old ones no longer work.');
     // The app is the same: no event says it was set up.
     expect(events).toEqual([]);
   });
 
   it('D18: closing the dialog on the new recovery codes says nothing about a new app either', async () => {
-    const { events } = await openApp();
+    const { events } = await openMethods();
 
-    await click('[data-action="app-codes"]');
+    await click(NEW_CODES);
     fill({ code: CODE });
     await submit('authenticator-confirm');
     expect(text('h2')).toBe('Save your recovery codes');
@@ -562,23 +571,24 @@ describe('the app in the methods dialog', () => {
     expect(events).toEqual([]);
   });
 
-  it('D18: a status that can\'t be read shows the error, not a count', async () => {
-    const { server } = await openApp();
-    await click('[data-action="back-to-methods"]');
+  it('D18: a count that can\'t be read is left out; new codes are still offered', async () => {
+    const { server } = await openMethods();
+    await click('[data-action="done"]');
     server.statusDown = true;
-    await click('.method[data-method="authenticator"] [data-action="manage-app"]');
+    void Madauth.showManageSignInMethodsDialog();
+    await settle();
 
-    expect($('[part="error"]')).not.toBeNull();
     expect($('[data-codes-left]')).toBeNull();
-    expect($('.hint[role="status"]')).toBeNull();
+    expect($('[part="error"]')).toBeNull();
+    expect($(NEW_CODES)).not.toBeNull();
   });
 
   it('D18: warns when few recovery codes are left', async () => {
-    await openApp(2);
+    await openMethods(2);
     expect(text('[part="warning"]')).toBe('Only 2 recovery codes left. Get new ones, so you can still sign in if you lose your app.');
 
     await click('.close');
-    await openApp(0);
+    await openMethods(0);
     expect(text('[part="warning"]')).toBe('No recovery codes left. Get new ones, so you can still sign in if you lose your app.');
   });
 
@@ -595,7 +605,7 @@ describe('the app in the methods dialog', () => {
     await submit('authenticator-setup');
     await click('[data-action="saved"]');
 
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('The new authenticator app is set up. The old one no longer works.');
     expect(events).toEqual(['madauth-authenticator-enabled']);
   });
@@ -613,10 +623,11 @@ describe('the app in the methods dialog', () => {
     server.policy.password = 'optional';
     fill({ recoveryCode: RECOVERY_CODES[0] });
     await submit('authenticator-confirm');
-    expect(text('h2')).toBe('Sign-in methods');
+    expect(text('h2')).toBe('Sign-in and security');
     expect(text('.notice')).toBe('Removed.');
     expect(server.authenticators.has('grace@example.com')).toBe(false);
-    expect($('.method[data-method="authenticator"]')).toBeNull();
+    expect($('[data-factor="authenticator"]')!.dataset.configured).toBe('false');
+    expect($('[data-section="recovery"]')).toBeNull();
   });
 
   it('D18: an action more than two minutes after signing in asks to sign in again, then comes back to it', async () => {

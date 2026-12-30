@@ -1,3 +1,4 @@
+import type { RedirectButtonStyle } from './redirect.js';
 import type { HttpResult, RequestInit } from '../http.js';
 import type { LoginMethodId } from '../methods.js';
 import { SECOND_FACTORS, type MadauthError, type MadauthUser, type Result, type SecondFactor } from '../result.js';
@@ -151,6 +152,8 @@ export interface SignInProvider {
   setup(ctx: ProviderContext): Promise<Result>;
   /** Renders the provider's sign-in button into `container`. Returns a function that removes it. */
   renderButton?(container: HTMLElement, options: ButtonOptions): () => void;
+  /** How the provider's button looks: its mark, and its colours in both themes. */
+  readonly brand?: RedirectButtonStyle;
   /** A redirect provider: sends the browser to the provider's sign-in; with `link`, it adds the provider to the signed-in user's methods. */
   redirect?(link: boolean): void;
   /** Someone signed in, with this or another method. */

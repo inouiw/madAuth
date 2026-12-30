@@ -18,6 +18,8 @@ const buttonColors = {
  */
 export class Microsoft implements SignInProvider {
   readonly method = 'microsoft';
+  /** The button's look; the methods view shows the mark next to the provider's name. */
+  readonly brand = { logo: MICROSOFT_LOGO, colors: buttonColors, font: "600 14px/20px 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif" };
   #ctx?: ProviderContext;
 
   async setup(ctx: ProviderContext): Promise<Result> {
@@ -33,7 +35,7 @@ export class Microsoft implements SignInProvider {
     return renderRedirectButton(container, options, {
       ctx: this.#ctx!,
       method: this.method,
-      style: { logo: MICROSOFT_LOGO, colors: buttonColors, font: "600 14px/20px 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif" },
+      style: this.brand,
     });
   }
 

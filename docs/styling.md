@@ -61,10 +61,15 @@ Use `::part()` to style an element directly.
 | `error` | The message shown when a sign-in fails. |
 | `form` | Each form: sign in (`signin`), create account (`signup`), forgot password (`forgot`), code (`code`), new password (`reset`), the e-mail link (`email-link`), the authenticator app's: sign in with it (`authenticator`), the second step (`authenticator-code`), the setup (`authenticator-setup`), the code before new recovery codes, a new app or removing it (`authenticator-confirm`), and the SMS code's: the second step (`sms-code`), adding a phone (`sms-setup`, `sms-setup-code`), a new API key (`api-key-create`), and a sign-in provider in the admin dialog (`provider-form`). The class names tell them apart. |
 | `input` | Each text field and select, e.g. the second factor to ask for first in the methods dialog. |
-| `link` | The text buttons: "Forgot password?", "No account? Create one", "Already have an account? Sign in" (only the action, a `<span>`, is underlined), "Back to sign in", "Back", "Manage" (on the authenticator app's row), "End" (on a session's row) and "End all other sessions", "Send the email again", "Use a recovery code instead", "Send a code by SMS instead", "Use your phone number instead", "Cancel", "Start again". |
+| `link` | The text buttons: "Forgot password?", "No account? Create one", "Already have an account? Sign in" (only the action, a `<span>`, is underlined), "Back to sign in", "Back", the buttons in the rows of the methods dialog (also `action`) and "End all other sessions", "Send the email again", "Use a recovery code instead", "Send a code by SMS instead", "Use your phone number instead", "Cancel", "Start again". |
 | `qr` | The QR code of the authenticator app's key: an inline SVG whose modules are drawn in its text color, black on a white background. Keep it dark on light; not every authenticator app reads an inverted code. |
 | `codes` | The list of recovery codes, shown once after the setup or after new ones were made. |
-| `warning` | In the authenticator app's view of the methods dialog, the note that 3 or fewer recovery codes are left. It has `data-codes-left`. |
+| `section` | In the methods dialog, each section: "Sign-in methods", "Second factors", "Recovery", "Sessions". `data-section` says which: `sign-in-methods`, `second-factors`, `recovery`, `sessions`. |
+| `section-heading` | The heading of a section (`<h3>`). |
+| `method-row` | In the methods dialog, the row of the address, a sign-in method, a second factor or the recovery codes, whether the user has it or not. `data-method` or `data-factor` names it, and `data-configured` is `true` or `false`. |
+| `status` | The badge that says whether a method is set up, or a second factor is asked for. `data-status` is `configured` or `off` in a row, and `required`, `enabled` or `off` next to the heading "Second factors". |
+| `action` | Each button in a row of the methods dialog: "Add", "Connect", "Change", "Manage", "Remove", "New recovery codes", "End". It is a `link` too, so a rule for `::part(link)` applies to it; `data-action` says what it does. |
+| `warning` | In the section "Recovery" of the methods dialog, the note that 3 or fewer recovery codes are left. It has `data-codes-left`. |
 | `session` | In the methods dialog, each row of the "Sessions" section: the browser and the system, the IP address and the last activity. The row of the current session has `data-current` (and "This browser" instead of the "End" button); every row has `data-session`, the session's id. It looks like a method's row; the CSS custom properties above apply to it as to the rest of the dialog. |
 | `api-key` | A new [API key](api-keys.md), shown once to copy (monospace, selected with one click). |
 | `callback-url` | In the admin dialog, the callback URL to register at a sign-in provider (monospace, selected with one click, like `api-key`). |
@@ -86,6 +91,8 @@ madauth-login::part(input) {
   border-color: #9ca3af;
 }
 ```
+
+The methods dialog (`Madauth.showManageSignInMethodsDialog()`) is up to 560px wide, the other views 400px; a `width` or `max-width` for `::part(dialog)` applies to all of them. Below 480px, the buttons of a row go under its text.
 
 To change more than the look, e.g. the layout or the texts, build your own screen with the same methods the dialog uses: see [Building your own login screen](custom-ui.md).
 

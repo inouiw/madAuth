@@ -148,8 +148,9 @@ export const en = {
   smsCode: {
     heading: 'Enter the code from the SMS',
     lead: (phone: string) => `Enter the code we sent to ${phone} to finish signing in.`,
-    /** Replacing the number: the current one has to agree. */
+    /** Replacing or removing the number: the current one has to agree. */
     replaceLead: (phone: string) => `Enter the code we sent to ${phone}, your current number, to replace it with a new one.`,
+    removeLead: (phone: string) => `Enter the code we sent to ${phone} to remove this number.`,
     sending: 'Sending the code…',
     sendAgain: 'Send the code again',
     sentAgain: 'We sent the code again.',
@@ -205,33 +206,64 @@ export const en = {
   },
   /** The signed-in user's sign-in methods. */
   methodsView: {
-    heading: 'Sign-in methods',
-    lead: 'These are the ways you sign in. Add another one, so you can still sign in if you lose one.',
-    labels: { google: 'Google', github: 'GitHub', password: 'Password', authenticator: 'Authenticator app', 'email-link': 'Email link', passkey: 'Passkey' } satisfies Record<BuiltInMethodId, string>,
-    /** Next to a method the server allows only as a second factor. */
-    secondFactorOnly: 'As a second factor',
+    heading: 'Sign-in and security',
+    /** The first section. */
+    signInMethods: 'Sign-in methods',
+    lead: 'Set up more than one, so you can still sign in if you lose one.',
+    labels: { google: 'Google', github: 'GitHub', password: 'Password', authenticator: 'Authenticator app', 'email-link': 'Email link', passkey: 'Passkeys' } satisfies Record<BuiltInMethodId, string>,
+    /** The status of a row: whether the user has the method. */
+    configured: 'Configured',
+    notSetUp: 'Not set up',
+    /** On the row of a method the user has that the server doesn't let sign in (any more). */
+    noSignIn: 'You can’t sign in with this at the moment.',
     lastUsed: (date: string) => `Last used ${date}`,
     neverUsed: 'Not used yet',
     remove: 'Remove',
     removeLabel: (name: string) => `Remove ${name}`,
-    /** On the password's row, and on the address's. */
+    /** On the rows of the password, the address and the phone. */
     change: 'Change',
+    changeLabel: (name: string) => `Change ${name}`,
     /** The row of the user's e-mail address, above their methods. */
     address: 'Email address',
-    changeAddressLabel: 'Change your email address',
+    /** On a provider's row the user doesn't have, e.g. Google. */
+    connect: 'Connect',
     /** On the authenticator app's row: opens its view. */
     manage: 'Manage',
     manageLabel: (name: string) => `Manage ${name}`,
-    add: 'Add a sign-in method',
-    addPasskey: 'Add a passkey',
-    addPassword: 'Add a password',
-    addEmailLink: 'Sign in with email links',
-    addApp: 'Set up an authenticator app',
+    add: 'Add',
+    addLabel: (name: string) => `Add ${name}`,
     added: 'Added.',
     removed: 'Removed.',
     passwordChanged: 'Password changed. You are signed out on your other devices.',
     codesReplaced: 'New recovery codes are ready. The old ones no longer work.',
     saved: 'Saved.',
+    /** The section of the second factors, and its status. */
+    secondFactors: 'Second factors',
+    factorStatus: { required: 'Required', enabled: 'Enabled', off: 'Off' },
+    /** Which sign-ins ask for one: `methods` as in "Google or a password". */
+    asks: (methods: string) => `Signing in with ${methods} also asks for one of these.`,
+    asksOnceSetUp: (methods: string) => `Once you set one up, signing in with ${methods} also asks for it.`,
+    factorHints: {
+      passkey: 'Your fingerprint, face or screen lock.',
+      authenticator: 'A code from an app on your phone.',
+      sms: 'A code sent to your phone. Less secure: an SMS can be intercepted.',
+    } satisfies Record<SecondFactor, string>,
+    phone: (phone: string) => `Your number: ${phone}.`,
+    /** On the row of a passkey or the app that the server allows only as a second factor. */
+    secondFactorOnly: 'Doesn’t sign you in on its own.',
+    /** When passkeys sign in too: they are listed in the first section. */
+    passkeysAbove: 'Your passkeys above work here too.',
+    /** The section of the authenticator app's recovery codes. */
+    recovery: 'Recovery',
+    recoveryCodes: 'Recovery codes',
+    recoveryHint: 'Each one works once instead of a code from your authenticator app.',
+    codesLeft: (count: number) => `${count} left.`,
+    /** From 3 codes left on: shown as a warning. */
+    fewCodesLeft: (count: number) =>
+      count === 0
+        ? 'No recovery codes left. Get new ones, so you can still sign in if you lose your app.'
+        : `Only ${count === 1 ? '1 recovery code' : `${count} recovery codes`} left. Get new ones, so you can still sign in if you lose your app.`,
+    newCodes: 'New recovery codes',
     /** The select of the second factor a sign-in asks for first, shown when the user has more than one. */
     askFirst: 'Second factor to ask for first',
     askFirstHint: 'When signing in asks for a second factor, it starts with this one. You can still switch to another.',
@@ -265,12 +297,6 @@ export const en = {
   appManage: {
     heading: 'Authenticator app',
     lead: 'Your app gives you a code when you sign in. If you don’t have it at hand, a recovery code works instead.',
-    codesLeft: (count: number) => `${count} recovery codes left.`,
-    /** From 3 codes left on: shown as a warning. */
-    fewCodesLeft: (count: number) =>
-      count === 0
-        ? 'No recovery codes left. Get new ones, so you can still sign in if you lose your app.'
-        : `Only ${count === 1 ? '1 recovery code' : `${count} recovery codes`} left. Get new ones, so you can still sign in if you lose your app.`,
     /** The actions, and the heading and button of the code step each one takes. */
     actions: { codes: 'New recovery codes', replace: 'Set up a new app', remove: 'Remove the app' },
     confirmLead: {
@@ -642,6 +668,7 @@ export const de: Strings = {
     heading: 'Code aus der SMS eingeben',
     lead: (phone) => `Geben Sie den Code ein, den wir an ${phone} gesendet haben, um die Anmeldung abzuschließen.`,
     replaceLead: (phone) => `Geben Sie den Code ein, den wir an Ihre bisherige Nummer ${phone} gesendet haben, um sie durch eine neue zu ersetzen.`,
+    removeLead: (phone) => `Geben Sie den Code ein, den wir an ${phone} gesendet haben, um diese Nummer zu entfernen.`,
     sending: 'Code wird gesendet …',
     sendAgain: 'Code erneut senden',
     sentAgain: 'Wir haben den Code erneut gesendet.',
@@ -682,29 +709,51 @@ export const de: Strings = {
     signsIn: 'Danach meldet er Sie auch allein an.',
   },
   methodsView: {
-    heading: 'Anmeldemethoden',
-    lead: 'So melden Sie sich an. Fügen Sie eine weitere Methode hinzu, damit Sie sich auch anmelden können, wenn Sie eine verlieren.',
-    labels: { google: 'Google', github: 'GitHub', password: 'Passwort', authenticator: 'Authentifizierungs-App', 'email-link': 'E-Mail-Link', passkey: 'Passkey' },
-    secondFactorOnly: 'Als zweiter Faktor',
+    heading: 'Anmeldung und Sicherheit',
+    signInMethods: 'Anmeldemethoden',
+    lead: 'Richten Sie mehr als eine ein, damit Sie sich auch anmelden können, wenn Sie eine verlieren.',
+    labels: { google: 'Google', github: 'GitHub', password: 'Passwort', authenticator: 'Authentifizierungs-App', 'email-link': 'E-Mail-Link', passkey: 'Passkeys' },
+    configured: 'Eingerichtet',
+    notSetUp: 'Nicht eingerichtet',
+    noSignIn: 'Damit können Sie sich derzeit nicht anmelden.',
     lastUsed: (date) => `Zuletzt verwendet am ${date}`,
     neverUsed: 'Noch nicht verwendet',
     remove: 'Entfernen',
     removeLabel: (name) => `${name} entfernen`,
     change: 'Ändern',
+    changeLabel: (name) => `${name} ändern`,
     address: 'E-Mail-Adresse',
-    changeAddressLabel: 'Ihre E-Mail-Adresse ändern',
+    connect: 'Verbinden',
     manage: 'Verwalten',
     manageLabel: (name) => `${name} verwalten`,
-    add: 'Anmeldemethode hinzufügen',
-    addPasskey: 'Passkey hinzufügen',
-    addPassword: 'Passwort hinzufügen',
-    addEmailLink: 'Mit E-Mail-Links anmelden',
-    addApp: 'Authentifizierungs-App einrichten',
+    add: 'Hinzufügen',
+    addLabel: (name) => `${name} hinzufügen`,
     added: 'Hinzugefügt.',
     removed: 'Entfernt.',
     passwordChanged: 'Passwort geändert. Auf Ihren anderen Geräten sind Sie abgemeldet.',
     codesReplaced: 'Die neuen Wiederherstellungscodes sind bereit. Die alten funktionieren nicht mehr.',
     saved: 'Gespeichert.',
+    secondFactors: 'Zweite Faktoren',
+    factorStatus: { required: 'Erforderlich', enabled: 'Aktiviert', off: 'Aus' },
+    asks: (methods) => `Die Anmeldung mit ${methods} fragt zusätzlich nach einem davon.`,
+    asksOnceSetUp: (methods) => `Sobald Sie einen einrichten, fragt die Anmeldung mit ${methods} zusätzlich danach.`,
+    factorHints: {
+      passkey: 'Ihr Fingerabdruck, Gesicht oder Ihre Bildschirmsperre.',
+      authenticator: 'Ein Code aus einer App auf Ihrem Telefon.',
+      sms: 'Ein Code an Ihr Telefon. Weniger sicher: Eine SMS kann abgefangen werden.',
+    },
+    phone: (phone) => `Ihre Nummer: ${phone}.`,
+    secondFactorOnly: 'Meldet Sie nicht allein an.',
+    passkeysAbove: 'Ihre Passkeys oben gelten auch hier.',
+    recovery: 'Wiederherstellung',
+    recoveryCodes: 'Wiederherstellungscodes',
+    recoveryHint: 'Jeder funktioniert einmal anstelle eines Codes aus Ihrer Authentifizierungs-App.',
+    codesLeft: (count) => `Noch ${count} übrig.`,
+    fewCodesLeft: (count) =>
+      count === 0
+        ? 'Keine Wiederherstellungscodes mehr übrig. Erstellen Sie neue, damit Sie sich auch anmelden können, wenn Sie Ihre App verlieren.'
+        : `Nur noch ${count === 1 ? '1 Wiederherstellungscode' : `${count} Wiederherstellungscodes`} übrig. Erstellen Sie neue, damit Sie sich auch anmelden können, wenn Sie Ihre App verlieren.`,
+    newCodes: 'Neue Wiederherstellungscodes',
     askFirst: 'Zuerst gefragter zweiter Faktor',
     askFirstHint: 'Fragt die Anmeldung nach einem zweiten Faktor, beginnt sie mit diesem. Sie können trotzdem zu einem anderen wechseln.',
     factors: { passkey: 'Passkey', authenticator: 'Authentifizierungs-App', sms: 'Code per SMS' },
@@ -732,11 +781,6 @@ export const de: Strings = {
   appManage: {
     heading: 'Authentifizierungs-App',
     lead: 'Ihre App zeigt Ihnen bei der Anmeldung einen Code. Haben Sie sie nicht zur Hand, funktioniert stattdessen ein Wiederherstellungscode.',
-    codesLeft: (count) => `${count} Wiederherstellungscodes übrig.`,
-    fewCodesLeft: (count) =>
-      count === 0
-        ? 'Keine Wiederherstellungscodes mehr übrig. Erstellen Sie neue, damit Sie sich auch anmelden können, wenn Sie Ihre App verlieren.'
-        : `Nur noch ${count === 1 ? '1 Wiederherstellungscode' : `${count} Wiederherstellungscodes`} übrig. Erstellen Sie neue, damit Sie sich auch anmelden können, wenn Sie Ihre App verlieren.`,
     actions: { codes: 'Neue Wiederherstellungscodes', replace: 'Neue App einrichten', remove: 'App entfernen' },
     confirmLead: {
       codes: 'Geben Sie einen Code aus Ihrer App ein. Ihre bisherigen Wiederherstellungscodes funktionieren danach nicht mehr.',
@@ -982,7 +1026,6 @@ interface CodeOnlyTexts {
   method: Strings['methods']['email-link'];
   methodName: string;
   methodLabel: string;
-  addMethod: string;
   /** `codes_locked`: without a link to unlock them, the codes work again after a while (the server's lock grows from an hour to a day). */
   codesLocked: string;
   /** Changing the address: the e-mail to the new one carries only the code. */
@@ -1004,7 +1047,6 @@ export const codeOnlyEn: CodeOnlyTexts = {
   method: { label: 'Email code', description: 'Passwordless sign-in with a code by email' },
   methodName: 'an email code',
   methodLabel: 'Email code',
-  addMethod: 'Sign in with email codes',
   codesLocked: 'Too many wrong codes. For your security, codes are paused for a while. Please ask for a new email later.',
   changeEmailLead: 'We’ll send a code to the new address. Your address changes once you enter it, and we’ll let your current address know.',
   changeEmailCodeLead: { before: 'We sent an email to ', after: '. Enter the 6-digit code from it.' },
@@ -1027,7 +1069,6 @@ export const codeOnlyDe: CodeOnlyTexts = {
   method: { label: 'E-Mail-Code', description: 'Ohne Passwort mit einem Code per E-Mail anmelden' },
   methodName: 'einem E-Mail-Code',
   methodLabel: 'E-Mail-Code',
-  addMethod: 'Mit E-Mail-Codes anmelden',
   codesLocked:
     'Zu viele falsche Bestätigungscodes. Zu Ihrer Sicherheit sind Codes für eine Weile gesperrt. Bitte fordern Sie später eine neue E-Mail an.',
   changeEmailLead: 'Wir senden einen Bestätigungscode an die neue Adresse. Ihre Adresse ändert sich, sobald Sie ihn eingeben, und Ihre bisherige Adresse erhält einen Hinweis.',
@@ -1044,7 +1085,7 @@ function withCodeOnly(s: Strings, c: CodeOnlyTexts): Strings {
     confirmEmailFirst: c.confirmEmailFirst,
     methods: { ...s.methods, 'email-link': c.method },
     methodNames: { ...s.methodNames, 'email-link': c.methodName },
-    methodsView: { ...s.methodsView, labels: { ...s.methodsView.labels, 'email-link': c.methodLabel }, addEmailLink: c.addMethod },
+    methodsView: { ...s.methodsView, labels: { ...s.methodsView.labels, 'email-link': c.methodLabel } },
     errors: { ...s.errors, codes_locked: c.codesLocked },
     changeEmail: { ...s.changeEmail, lead: c.changeEmailLead, codeLead: c.changeEmailCodeLead },
   };
