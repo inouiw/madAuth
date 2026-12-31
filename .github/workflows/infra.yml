@@ -1,5 +1,5 @@
-# Type-checks and synthesizes the AWS template (deploy/aws) and madauth.com's infrastructure (site/infra).
-# Needs no AWS access: nothing is deployed.
+# Type-checks and synthesizes the AWS template (deploy/aws) and madauth.com's infrastructure (site/infra), and validates
+# and tests the Google Cloud template (deploy/google-cloud). Needs no AWS or Google Cloud access: nothing is deployed.
 name: Infra
 
 on:
@@ -42,3 +42,20 @@ jobs:
         working-directory: deploy/aws
       - run: npm ci && npm run typecheck && npx cdk synth -q -c webhooksDir=$GITHUB_WORKSPACE/madAuth-webhooks
         working-directory: site/infra
+
+  google-cloud:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/google-cloud
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+      - run: terraform fmt -check -diff -recursive
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform validate
+      # With mocked providers: no credentials, nothing is created.
+      - run: terraform test
+      - run: shellcheck scripts/*.sh
