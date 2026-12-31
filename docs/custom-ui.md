@@ -420,6 +420,27 @@ Where the signed-in user is signed in, and ending a session. See [Seeing and end
 
 Ending needs a sign-in within the last two minutes, like removing a sign-in method: otherwise it fails with `reauth_required`, and the user signs in again first. An ended session stops at its next renewal, within the session lifetime (`SESSION_TTL`, 8 hours by default). A user has at most 50 sessions: a new one beyond them ends the one with the oldest activity. `Madauth.admin.sessions.list(userId)` and `end(userId, id | 'all')` let an admin do the same for a user.
 
+## Impersonation: `Madauth.impersonation`
+
+A user with the role `impersonate` uses the app as another user. See [Impersonation](server.md#impersonation).
+
+| Method | Resolves to | Errors |
+| --- | --- | --- |
+| `start({ email, reason? })` or `start({ userId, reason? })` | `{ user, notified }`: `user` is the other user with `actor: { id, expiresAt }`, as `Madauth.currentUser` is from then on; `notified` is false when the server's webhook doesn't send the user the e-mail. Say next to the field for the reason that the user reads it | `forbidden`, `user_not_found`, `user_not_impersonable`, `invalid_email`, `invalid_options` (the reason is longer than 200 characters), `reauth_required`, `not_while_impersonating`, `temporarily_unavailable`, `no_session` |
+| `end()` | `{ user }`: the person's own user | `no_session` (their own session has ended too) |
+
+Meanwhile every method that changes the account fails with `not_while_impersonating`. When the time is over, the library asks the server for the session, and `onAuthStateChanged` gets the person's own user.
+
+`<madauth-impersonation-banner>` is part of the dialog's entry `@madauth/web`. With `@madauth/web/client`, show a banner of your own while `user.actor` is set:
+
+```ts
+Madauth.onAuthStateChanged((user) => {
+  banner.hidden = !user?.actor;
+  if (user?.actor) bannerText.textContent = `You are acting as ${user.email}.`;
+});
+endButton.onclick = () => Madauth.impersonation.end();
+```
+
 ## A device's sign-in: `Madauth.device`
 
 A TV or a command-line tool that signs in with madAuth as its [OpenID Connect provider](server.md#devices-without-a-browser) shows a code, which the signed-in user types on your page:

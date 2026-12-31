@@ -24,6 +24,7 @@ import { fail, isSecondFactor, ok, toErrorCode, type MadauthError, type MadauthU
 import type { Core } from './scopes/core.js';
 import { createAdminApi } from './scopes/admin.js';
 import { createSessionsApi } from './scopes/sessions.js';
+import { createImpersonationApi } from './scopes/impersonation.js';
 import { createDeviceApi } from './scopes/device.js';
 import { createConnectionsApi, createConsentApi } from './scopes/connections.js';
 import { createTokensApi } from './scopes/tokens.js';
@@ -150,10 +151,40 @@ function sessionExpiry(): number | undefined {
 
 /** Asks the server for the session, which renews it if needed. One request serves all callers that wait. */
 function renew(): Promise<boolean> {
+  const before = user;
   renewing ??= Madauth.getSession()
-    .then((result) => result.isSuccess)
+    // An impersonation that is over goes on as the own session: a request meant for the other user must not.
+    .then((result) => result.isSuccess && !(before?.actor && before.id !== result.user.id))
     .finally(() => (renewing = undefined));
   return renewing;
+}
+
+let impersonationTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Asks for the session once an impersonation's time is over: the server answers with the actor's own. */
+function watchImpersonation(next: MadauthUser | null): void {
+  clearTimeout(impersonationTimer);
+  const end = next?.actor?.expiresAt;
+  // Ten seconds at least, so a browser whose clock is ahead of the server's doesn't ask all the time.
+  if (end) impersonationTimer = setTimeout(checkImpersonation, Math.max(9_000, end - Date.now()) + 1000);
+}
+
+/** Without an answer (e.g. a laptop that just woke up, still offline), asks again: the page must not go on showing the other user. */
+function checkImpersonation(): void {
+  void Madauth.getSession().then((result) => {
+    if (result.isSuccess || result.error.code === 'no_session' || !user?.actor) return;
+    clearTimeout(impersonationTimer);
+    impersonationTimer = setTimeout(checkImpersonation, 10_000);
+  });
+}
+
+let tabs: BroadcastChannel | undefined;
+
+/** The app's other tabs share the cookies: when one starts or ends an impersonation, all ask for the session. */
+function followOtherTabs(): void {
+  if (tabs || typeof BroadcastChannel === 'undefined') return;
+  tabs = new BroadcastChannel('madauth-impersonation');
+  tabs.onmessage = () => void Madauth.getSession();
 }
 
 function setUser(next: MadauthUser | null, notifyAlways = false): void {
@@ -161,6 +192,7 @@ function setUser(next: MadauthUser | null, notifyAlways = false): void {
   const signedIn = next !== null && !sameUser(user, next);
   user = next;
   userKnown = true;
+  watchImpersonation(next);
   if (signedIn) for (const provider of state?.providers.values() ?? []) provider.onSignedIn?.();
   if (!changed) return;
   for (const listener of [...listeners]) {
@@ -560,6 +592,7 @@ export const Madauth = {
     }
     const next: State = { serverUrl: valid.serverUrl, providers: valid.providers, ui: valid.ui, emailTexts: valid.emailTexts, ready: Promise.resolve(ok()) };
     state = next;
+    followOtherTabs();
     const done = initialize(next, run);
     next.ready = done.then((d) => d.ready);
     return done.then((d) => {
@@ -807,7 +840,8 @@ export const Madauth = {
   /**
    * Resolves when the session cookie can be relied on for a request to your own backend, and to whether
    * somebody is signed in. It resolves at once while the session is valid and when nobody is signed in;
-   * a session that has expired (e.g. the page was opened after hours) is renewed first.
+   * a session that has expired (e.g. the page was opened after hours) is renewed first. Also false when an
+   * impersonation turned out to be over: `currentUser` is another one then, so don't send what the page holds.
    *
    * ```ts
    * await Madauth.sessionReady();
@@ -883,6 +917,9 @@ export const Madauth = {
 
   /** The signed-in user's sessions: where they are signed in, and ending one or all others. */
   sessions: createSessionsApi(core),
+
+  /** Acting as another user, for users with the role `impersonate`; `<madauth-impersonation-banner>` shows it. */
+  impersonation: createImpersonationApi(core, { signedOut: () => setUser(null), changed: () => tabs?.postMessage(null) }),
 
   /** Reading and setting claims and settings, for users with the role `admin`. */
   admin: createAdminApi(core),
@@ -990,6 +1027,9 @@ export function resetMadauthForTests(): void {
   state = undefined;
   generation++;
   renewing = undefined;
+  clearTimeout(impersonationTimer);
+  tabs?.close();
+  tabs = undefined;
   user = null;
   userKnown = false;
   pendingError = undefined;

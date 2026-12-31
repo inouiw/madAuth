@@ -13,7 +13,7 @@ afterEach(resetAll);
 describe('@madauth/web', () => {
   it('W7: exports exactly the public API', () => {
     expect(Object.keys(madauth).sort()).toEqual(
-      ['EmailLink', 'GitHub', 'GoogleFedcm', 'GoogleRedirect', 'Madauth', 'MadauthLogin', 'Passkey', 'Password', 'Authenticator', 'loginMethods'].sort(),
+      ['EmailLink', 'GitHub', 'GoogleFedcm', 'GoogleRedirect', 'Madauth', 'MadauthImpersonationBanner', 'MadauthLogin', 'Passkey', 'Password', 'Authenticator', 'loginMethods'].sort(),
     );
     expect(Object.keys(madauth.Madauth).sort()).toEqual(
       [
@@ -30,6 +30,7 @@ describe('@madauth/web', () => {
         'getSession',
         'github',
         'google',
+        'impersonation',
         'initialize',
         'methods',
         'onAuthStateChanged',

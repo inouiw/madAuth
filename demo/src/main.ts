@@ -46,7 +46,10 @@ const google = flow === 'redirect' ? new GoogleRedirect() : new GoogleFedcm();
 // sign-in and switch sign-in methods off for everyone. Visitors are told so, and how to try the admin API on
 // their machine.
 const { hostname } = location;
-$('[data-hosted]').hidden = !(hostname === 'madauth.com' || hostname.endsWith('.madauth.com'));
+for (const note of document.querySelectorAll<HTMLElement>('[data-hosted]')) note.hidden = !(hostname === 'madauth.com' || hostname.endsWith('.madauth.com'));
+
+/** Whose data the page shows, by user id. An impersonation changes the user without a sign-out in between. */
+let shownUser: string | undefined;
 
 // A method switched off is a valid setting and gets no note; one the server lacks the configuration for
 // does. Visitors can only tell that for the redirect flow (Google on, without a client secret); an admin's
@@ -124,6 +127,7 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
   $('#sign-in').hidden = !!user;
   $('#account').hidden = !user;
   $('#api').hidden = !user;
+  document.body.classList.toggle('impersonating', !!user?.actor);
   $('#user-name').textContent = user?.name ?? user?.id ?? '';
   $('#user-email').textContent = user?.email ?? '';
   const avatar = $<HTMLImageElement>('#avatar');
@@ -134,8 +138,10 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
   // How the session was authenticated, e.g. pwd and otp: a backend can ask for otp before a sensitive action.
   $('#amr').textContent = user?.amr?.join(', ') ?? '';
 
-  if (!user) {
-    // Nothing of the previous user stays on the page: the parameters, the responses, the settings, the app, the phone.
+  // Nothing of the previous user stays on the page: the parameters, the responses, the settings, the app, the phone.
+  const changed = shownUser !== undefined && shownUser !== user?.id;
+  shownUser = user?.id;
+  if (!user || changed) {
     resetExplorer();
     for (const box of [$('#authenticator-output'), $('#methods-output'), $('#admin-output')]) {
       box.hidden = true;
@@ -147,8 +153,8 @@ function handleAuthStateChanged(user: MadauthUser | null): void {
     settingsLoadedFor = undefined;
     showSettings(null);
     $('#connections-list').replaceChildren();
-    return;
   }
+  if (!user) return;
   $('#last-response').hidden = true;
   // The admin calls start with the signed-in user's own address.
   for (const field of document.querySelectorAll<HTMLInputElement>('[data-param="email"]')) {
@@ -440,6 +446,15 @@ const methods: Record<string, ApiMethod> = {
         ? Madauth.deleteAccount(code)
         : 'Cancelled.',
   ),
+  // Both change who is signed in: the answer is shown at the top of the page.
+  startImpersonation: api(
+    (values) => ({ email: values.email.trim(), ...(values.reason.trim() ? { reason: values.reason.trim() } : {}) }),
+    (options) => Madauth.impersonation.start(options),
+  ),
+  endImpersonation: api(
+    () => undefined,
+    () => Madauth.impersonation.end(),
+  ),
   // A filter the server doesn't have is answered with invalid_search.
   searchUsers: api(
     (values) => {
@@ -586,12 +601,12 @@ for (const row of document.querySelectorAll<HTMLLIElement>('.api-method')) {
     }
     // A result for the user who called: into the row. One that arrives after they signed out (deleteAccount,
     // or a sign-out meanwhile): below the sign-in button, so they still see it. One that arrives once
-    // someone else is signed in: dropped, it is not theirs.
+    // someone else is signed in: dropped, it is not theirs, unless the call itself changed the user.
     if (Madauth.currentUser?.id === user) {
       response.parentElement!.hidden = false;
       response.textContent = asText(result);
       renderRequest(row);
-    } else if (!Madauth.currentUser) {
+    } else if (!Madauth.currentUser || row.dataset.call!.endsWith('Impersonation')) {
       $('#last-response').hidden = false;
       $('#last-response pre').textContent = `${toggle.textContent}\n${asText(result)}`;
     }

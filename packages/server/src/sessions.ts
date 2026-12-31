@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { Device } from './device.js';
 import type { Row, StoreAdapter } from './store/schema.js';
+import { IMPERSONATION_AMR } from './impersonation.js';
 import { randomString } from './tokens.js';
 
 /** A session as stored, see the `session` model in store/schema.ts. */
@@ -84,6 +85,8 @@ export interface NewSession {
   authTime: number | null;
   amr: string[];
   device: Device;
+  /** When it ends, for a session that isn't renewed beyond a time (an impersonation); else SESSION_RENEWAL_TTL from now. */
+  expiresAt?: number;
 }
 
 export class Sessions {
@@ -110,7 +113,7 @@ export class Sessions {
       ...session.device,
       createdAt: now,
       renewedAt: now,
-      expiresAt: now + this.renewalTtlMs,
+      expiresAt: session.expiresAt ?? now + this.renewalTtlMs,
     };
     const started = await this.store.create('session', record as unknown as Row);
     const [overLimit] = await Promise.all([this.dropEnded(session.userId, session.sessionVersion, session.id), this.cleanUp(now)]);
@@ -125,6 +128,11 @@ export class Sessions {
     const now = Date.now();
     const patch = { ...device, renewedAt: now, expiresAt: now + this.renewalTtlMs, ...(sessionVersion === undefined ? {} : { sessionVersion }) };
     return (await this.store.update('session', { id, userId }, patch)) === 1;
+  }
+
+  /** Records that a session was used now, without moving its end on (an impersonation): false if it is gone. */
+  async touch(id: string, userId: string): Promise<boolean> {
+    return (await this.store.update('session', { id, userId }, { renewedAt: Date.now() })) === 1;
   }
 
   /** The user's sessions that are still going (with their session version of now), the newest activity first. */
@@ -160,15 +168,17 @@ export class Sessions {
   /**
    * Deletes the user's sessions that ended without being deleted (expired, or from before their session version),
    * and those beyond MAX_SESSIONS_PER_USER with the oldest activity, never `keep`: resolves to the latter that this
-   * request deleted.
+   * request deleted. Impersonations neither count nor go: support must not sign a user out of their own devices.
    */
   private async dropEnded(userId: string, sessionVersion: number, keep: string): Promise<StoredSession[]> {
     const all = (await this.store.findMany('session', { userId })) as unknown as StoredSession[];
     const now = Date.now();
     const ended = all.filter((session) => !isGoing(session, sessionVersion, now));
     // `keep` counts as one: the others, the latest activity first, fill the rest.
-    const others = all.filter((session) => session.id !== keep && isGoing(session, sessionVersion, now)).sort((a, b) => b.renewedAt - a.renewedAt);
-    const over = others.slice(MAX_SESSIONS_PER_USER - 1);
+    const others = all
+      .filter((session) => session.id !== keep && session.amr !== IMPERSONATION_AMR && isGoing(session, sessionVersion, now))
+      .sort((a, b) => b.renewedAt - a.renewedAt);
+    const over = all.some((session) => session.id === keep && session.amr === IMPERSONATION_AMR) ? [] : others.slice(MAX_SESSIONS_PER_USER - 1);
     await Promise.all(ended.map((session) => this.store.delete('session', { id: session.id })));
     const deleted = await Promise.all(over.map(async (session) => ((await this.store.delete('session', { id: session.id })) === 1 ? [session] : [])));
     return deleted.flat();

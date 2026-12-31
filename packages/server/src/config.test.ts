@@ -50,6 +50,7 @@ describe('loadConfig', () => {
       allowedOrigins: ['https://app.example.com', 'https://admin.example.com'],
       sessionTtlSeconds: 28800,
       renewalTtlSeconds: 2592000,
+      impersonationTtlSeconds: 1800,
       cookieDomain: undefined,
       authenticatorIssuer: undefined,
       google: { clientId: CLIENT_ID, clientSecret: undefined },

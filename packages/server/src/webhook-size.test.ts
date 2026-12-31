@@ -7,6 +7,7 @@ import { MAX_API_KEY_NAME, MAX_API_KEY_SCOPES } from './api-keys.js';
 import { MAX_IP_LENGTH, normalizeIp, parseUserAgent } from './device.js';
 import { MAX_RAW_MESSAGE } from './aws-kms.js';
 import { MAX_CLAIMS_BYTES, parseClaims } from './claims.js';
+import { MAX_REASON_LENGTH } from './impersonation.js';
 import { isValidEmail } from './password.js';
 import { loadConfig } from './load-config.js';
 import { MAX_PROVIDERS, Providers, parseProviderFields } from './providers.js';
@@ -40,6 +41,8 @@ const SITE = `${'a'.repeat(253)}:65535`;
 const METHOD = 'm'.repeat(32);
 /** Every method a user can have: madAuth's own, and every provider's. */
 const ALL_METHODS = [...METHODS, ...Array.from({ length: MAX_PROVIDERS }, (_, i) => `p${i}`.padEnd(32, 'x'))];
+/** A reason for an impersonation: 200 characters of 3 bytes; control characters are removed. */
+const REASON = '€'.repeat(MAX_REASON_LENGTH);
 const TIME = 9_999_999_999_999;
 /** The user in an event: never the session's `amr`, never the provider's `picture`. */
 const USER = { id: ID, email: EMAIL, name: NAME, claims: CLAIMS };
@@ -75,6 +78,7 @@ const LARGEST: Record<WebhookType, Record<string, unknown>> = {
   'email.send_password_reset_no_password': ACCOUNT_MAIL,
   'email.send_email_change': MAIL,
   'email.send_email_changed': { to: EMAIL, link: LINK.split('#')[0], site: SITE, locale: LOCALE, user: { id: ID, name: NAME } },
+  'email.send_impersonated': { to: EMAIL, site: SITE, locale: LOCALE, user: { id: ID, name: NAME }, reason: REASON, startedAt: TIME, expiresAt: TIME },
   'sms.send_code': { to: `+${'9'.repeat(15)}`, code: '123456', purpose: 'approve', expiresAt: TIME, site: SITE, locale: LOCALE, user: { id: ID, name: NAME } },
   'user.signing_up': { email: EMAIL, name: NAME, locale: LOCALE, method: METHOD },
   'user.signed_up': { user: USER, method: METHOD },
@@ -93,6 +97,7 @@ const LARGEST: Record<WebhookType, Record<string, unknown>> = {
   'user.method_added': { user: USER, method: METHOD, email: EMAIL, passkey: { id: ID, name: '€'.repeat(64) } },
   'user.method_removed': { user: USER, method: METHOD, passkey: { id: ID, name: '€'.repeat(64) } },
   'user.sign_in_reset': { user: USER, ...BY_ADMIN },
+  'user.impersonated': { user: USER, by: EMAIL, actorId: ID, session: { id: ID }, reason: REASON, startedAt: TIME, expiresAt: TIME },
   'user.api_key_created': {
     user: USER,
     apiKey: { id: ID, name: ADMIN_NAME, scopes: Array.from({ length: MAX_API_KEY_SCOPES }, (_, i) => `s${i}`.padEnd(64, 'x')), createdAt: TIME, expiresAt: TIME, lastUsedAt: TIME },

@@ -7,6 +7,7 @@ interface DemoUser {
   email: string;
   picture: string;
   claims?: Record<string, unknown>;
+  actor?: { id: string; expiresAt: number };
 }
 
 const ada = {
@@ -16,6 +17,7 @@ const ada = {
   picture: 'https://example.com/ada.png',
   claims: { roles: ['admin'] },
 } satisfies DemoUser;
+const grace: DemoUser = { id: 'usr_grace', name: 'Grace Hopper', email: 'grace@example.com', picture: 'https://example.com/grace.png' };
 let sessionUser: DemoUser | null = null;
 /** Who the next Google sign-in signs in as. */
 let signInAs: DemoUser = ada;
@@ -112,6 +114,12 @@ vi.stubGlobal(
       case 'POST /auth/account/delete':
         sessionUser = null;
         return new Response(null, { status: 204 });
+      case 'POST /auth/impersonation/start':
+        sessionUser = { ...grace, actor: { id: ada.id, expiresAt: Date.now() + 60_000 } };
+        return json({ user: sessionUser, notified: true });
+      case 'POST /auth/impersonation/end':
+        sessionUser = ada;
+        return json({ user: ada });
       case 'POST /auth/admin/claims/get':
         await holdClaims;
         return json({ email: body().email, userId: ada.id, claims: ada.claims });
@@ -632,6 +640,33 @@ describe('demo page', () => {
 
     expect($<HTMLInputElement>('#method-google').checked).toBe(false);
     expect(execute('setSettings').disabled).toBe(true);
+  });
+
+  it('acts as another user: the banner, their data, nothing left of the own, and back', async () => {
+    signInAs = ada;
+    gis.callback!({ credential: 'token' });
+    await expect.poll(() => $('#user-email').textContent).toBe(ada.email);
+    const banner = () => $('madauth-impersonation-banner').shadowRoot!.querySelector('.banner');
+    expect(banner()).toBeNull();
+    open('getClaims');
+    execute('getClaims').click();
+    await expect.poll(() => response('getClaims')).toContain('admin');
+    open('startImpersonation');
+    type(param('startImpersonation', 'email'), grace.email);
+    type(param('startImpersonation', 'reason'), 'Ticket 4711');
+    expect(request('startImpersonation')).toContain('"reason": "Ticket 4711"');
+    execute('startImpersonation').click();
+
+    await expect.poll(() => $('#user-email').textContent).toBe(grace.email);
+    await expect.poll(() => banner()?.textContent).toContain(grace.email);
+    await expect.poll(() => $('#last-response').hidden).toBe(false);
+    expect($('#last-response').textContent).toContain('"notified": true');
+    expect(response('getClaims')).toBe('');
+    expect(param('startImpersonation', 'reason').value).toBe('');
+
+    banner()!.querySelector('button')!.click();
+    await expect.poll(() => $('#user-email').textContent).toBe(ada.email);
+    await expect.poll(() => banner()).toBeNull();
   });
 
   it('switches between light and dark theme when the theme button is clicked', () => {

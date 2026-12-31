@@ -516,6 +516,7 @@ export class MadauthLogin extends LitElement {
   private conditionalFailed = false;
 
   private stopFollowingLocale?: () => void;
+  private stopFollowingUser?: () => void;
 
   /** The providers' buttons (Google, GitHub), rendered into the slots of the sign-in view, by slot. */
   private buttons = new Map<HTMLElement, { method: LoginMethodId; remove(): void }>();
@@ -524,11 +525,19 @@ export class MadauthLogin extends LitElement {
     super.connectedCallback();
     // Madauth.setLocale shows an open dialog in the new language.
     this.stopFollowingLocale = onLocaleChanged(() => this.requestUpdate());
+    // An impersonation that ends by itself closes what was open for the other user: a change begun there would
+    // otherwise go to the own account.
+    let previous = Madauth.currentUser;
+    this.stopFollowingUser = Madauth.onAuthStateChanged((user) => {
+      if (previous?.actor && user?.id !== previous.id && this.dialog?.open) this.dialog.close();
+      previous = user;
+    });
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.stopFollowingLocale?.();
+    this.stopFollowingUser?.();
   }
 
   /**

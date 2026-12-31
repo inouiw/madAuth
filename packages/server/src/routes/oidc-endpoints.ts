@@ -254,6 +254,9 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     const maxAgeMs = params.max_age === undefined ? null : Number(params.max_age) * 1000;
     const limit = [maxAgeMs, withinMs ?? null].filter((ms): ms is number => ms !== null);
     const signIn = await ctx.currentSignIn(c);
+    // Whoever impersonates the user must not get them signed in elsewhere: the client's tokens would outlive the
+    // impersonation and not say who acts.
+    if (signIn?.user.actor) return { answer: fail('access_denied', 'Not possible while impersonating a user: end the impersonation first.') };
     const recentEnough = !!signIn && signIn.signedInAt !== null && limit.every((ms) => Date.now() - signIn.signedInAt! <= ms);
     if (signIn && recentEnough && !prompts.includes('login')) return { signIn };
     if (prompts.includes('none')) return { answer: fail('login_required', 'The user is not signed in.') };
@@ -812,7 +815,8 @@ export function oidcEndpoints(app: Hono, ctx: AppContext, clients: OidcClients, 
     }
     // The session ends if it is the user's the ID token names; the client's refresh tokens of them in any case.
     const signIn = await ctx.currentSignIn(c);
-    if (signIn?.user.id === hint.sub) await ctx.signOut(c);
+    // Also for someone who impersonates a user just now: their own session ends, and the impersonation with it.
+    if (signIn && [signIn.user.id, signIn.user.actor?.id].includes(hint.sub)) await ctx.signOut(c);
     await clients.endRefreshChains(hint.sub, client.id);
     const url = new URL(target ?? `${issuer}/`);
     if (target !== undefined && params.state !== undefined) url.searchParams.set('state', params.state);

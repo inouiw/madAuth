@@ -43,6 +43,7 @@ export const coreEn = {
     account_taken: (name: string) => `This ${name} account signs in another user. Connect another one.`,
     reauth_required: (name: string) => `To connect ${name}, sign in again first.`,
     no_session: (name: string) => `To connect ${name}, sign in first.`,
+    not_while_impersonating: (name: string) => `${name} can’t be used while you act as another user. End that first.`,
   } satisfies Partial<Record<MadauthErrorCode, (name: string) => string>>,
   redirectFailed: (name: string, code: string) => `${name} sign-in failed (${code}).`,
 };
@@ -65,6 +66,7 @@ export const coreDe: CoreStrings = {
     account_taken: (name) => `Mit diesem ${name}-Konto meldet sich ein anderer Benutzer an. Verbinden Sie ein anderes.`,
     reauth_required: (name) => `Um ${name} zu verbinden, melden Sie sich zuerst erneut an.`,
     no_session: (name) => `Um ${name} zu verbinden, melden Sie sich zuerst an.`,
+    not_while_impersonating: (name) => `${name} ist nicht verfügbar, während Sie als ein anderer Benutzer handeln. Beenden Sie das zuerst.`,
   },
   redirectFailed: (name, code) => `Die Anmeldung mit ${name} ist fehlgeschlagen (${code}).`,
 };

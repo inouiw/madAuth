@@ -44,6 +44,7 @@ export type { MethodsApi, SecondFactorOverview, SignInMethodInfo, SignInMethodOv
 export type { SecondFactorApi } from './scopes/second-factor.js';
 export type { ApiKeyInfo, ApiKeyScope, ApiKeysApi, CreateApiKeyOptions } from './scopes/api-keys.js';
 export type { SessionInfo, SessionsApi } from './scopes/sessions.js';
+export type { ImpersonateOptions, ImpersonationApi } from './scopes/impersonation.js';
 export type { DeviceApi, DeviceRequest } from './scopes/device.js';
 export type { ConnectionInfo, ConnectionsApi, ConsentApi, ConsentRequest, ConsentScope } from './scopes/connections.js';
 export type { ClientOptions as TokenClientOptions, TokenSet, TokensApi } from './scopes/tokens.js';
