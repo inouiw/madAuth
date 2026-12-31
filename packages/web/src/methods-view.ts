@@ -247,7 +247,8 @@ export function renderMethodsView(state: MethodsViewState): TemplateResult {
         <p class="hint">${v.sessions.lead}</p>
         ${rows(
           list.map((session) => {
-            const device = v.sessions.device(session.browser, session.os);
+            const impersonation = session.amr.includes('impersonation');
+            const device = impersonation ? v.sessions.impersonation : v.sessions.device(session.browser, session.os);
             const details = [session.current ? v.sessions.current : undefined, session.ip ?? undefined, v.sessions.lastActive(state.dateTime(session.lastActiveAt))].filter(Boolean);
             return html`
               <li class="method session" part="session" tabindex="-1" data-row=${`session:${session.id}`} data-session=${session.id} ?data-current=${session.current}>
@@ -255,7 +256,7 @@ export function renderMethodsView(state: MethodsViewState): TemplateResult {
                   <span class="label">${device}</span>
                   <span class="hint">${details.join(' · ')}</span>
                 </div>
-                ${session.current ? null : html`<div class="actions">${action('end-session', v.sessions.end, v.sessions.endLabel(device), () => actions.endSession(session))}</div>`}
+                ${session.current ? null : html`<div class="actions">${action('end-session', v.sessions.end, impersonation ? v.sessions.endImpersonation : v.sessions.endLabel(device), () => actions.endSession(session))}</div>`}
               </li>
             `;
           }),

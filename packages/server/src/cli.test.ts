@@ -11,7 +11,7 @@ import { fakeKms } from './test/kms.js';
 const CLIENT_ID = '123-test.apps.googleusercontent.com';
 const PASSWORD_TYPES = 'email.send_verification,email.send_password_reset,email.send_already_registered,email.send_password_reset_no_password';
 // Added with any e-mail method: changing the address.
-const CHANGE_TYPES = 'email.send_email_change,email.send_email_changed';
+const CHANGE_TYPES = 'email.send_email_change,email.send_email_changed,email.send_impersonated';
 const EMAIL_TYPES = `${PASSWORD_TYPES},${CHANGE_TYPES}`;
 
 const dirs: string[] = [];

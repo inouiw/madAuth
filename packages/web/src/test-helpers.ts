@@ -76,6 +76,9 @@ export interface FakeServer {
   /** A new address asked for, waiting for its link (CHANGE_TOKEN) or code (CODE): whose and which. */
   pendingChange: { from: string; to: string } | undefined;
   user: MadauthUser | null;
+  /** The user who acts as `user`, when an impersonation is on, and when the next one ends. */
+  impersonator: MadauthUser | undefined;
+  impersonationEnds: number;
   /** Error code that /auth/providers/google/verify and /link answer with, if set. */
   verifyError: string | undefined;
   /** Makes every request fail like an unreachable server. */
@@ -200,6 +203,8 @@ export function fakeServer(): FakeServer {
     passwordRules: { minLength: 8, minScore: 2 },
     locked: false,
     user: null,
+    impersonator: undefined,
+    impersonationEnds: Date.now() + 30 * 60 * 1000,
     verifyError: undefined,
     down: false,
     held: undefined,
@@ -451,6 +456,23 @@ export function fakeServer(): FakeServer {
         server.apiKeys.splice(index, 1);
         return json({});
       }
+      // --- Impersonation ---
+      case 'POST /auth/impersonation/start': {
+        const own = server.user;
+        if (!own) return json({ error: 'no_session', message: 'sign in' }, 401);
+        if (own.actor) return json({ error: 'not_while_impersonating', message: 'end it first' }, 403);
+        if (!(own.claims?.roles as string[] | undefined)?.includes('impersonate')) return json({ error: 'forbidden', message: 'no role' }, 403);
+        if (server.staleSignIn) return json({ error: 'reauth_required', message: 'sign in again' }, 401);
+        if (!email || !server.accounts.has(email)) return json({ error: 'user_not_found', message: 'none' }, 404);
+        server.impersonator = own;
+        server.user = { id: `usr_${email}`, email, name: server.accounts.get(email)!.name, amr: ['impersonation'], actor: { id: own.id, expiresAt: server.impersonationEnds } };
+        return json({ user: server.user, notified: true });
+      }
+      case 'POST /auth/impersonation/end':
+        server.user = server.impersonator ?? server.user;
+        server.impersonator = undefined;
+        if (!server.user) return json({ error: 'no_session', message: 'sign in' }, 401);
+        return json({ user: server.user });
       // --- The user's sessions ---
       case 'GET /auth/sessions': {
         const user = server.user?.email;

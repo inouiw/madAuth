@@ -83,13 +83,16 @@ export interface SessionClaims extends JWTPayload {
   claims?: Record<string, unknown>;
   /** The session's id (`ses_…`), as `user.session_ended` names it. Absent in tokens from before madAuth 0.7.5. */
   sid?: string;
+  /** Who acts as the user (RFC 8693, section 4.1), only in the session of an impersonation: see impersonation.ts. */
+  act?: { sub: string };
 }
 
-/** What a session carries next to the user: their session version, when they signed in, and its id. */
+/** What a session carries next to the user: their session version, when they signed in, its id, and who acts in an impersonation. */
 export interface SessionExtra {
   sv?: number;
   auth_time?: number;
   sid?: string;
+  act?: { sub: string };
 }
 
 export function signSession(
@@ -145,5 +148,6 @@ export function userFromClaims(claims: SessionClaims): MadauthUser {
   if (claims.claims && typeof claims.claims === 'object' && Object.keys(claims.claims).length) user.claims = claims.claims;
   if (Array.isArray(claims.amr)) user.amr = claims.amr.filter((value): value is string => typeof value === 'string');
   if (typeof claims.sid === 'string') user.sessionId = claims.sid;
+  if (typeof claims.act?.sub === 'string') user.actor = { id: claims.act.sub };
   return user;
 }

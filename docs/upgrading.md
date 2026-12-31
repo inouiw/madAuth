@@ -11,6 +11,12 @@
 - **New: madAuth runs on Cloudflare Workers,** with the users in Cloudflare D1. The Worker is `export { default } from '@madauth/server/cloudflare'`, `DATABASE_URL=d1:<binding>` names the database, and the other settings are the Worker's variables and secrets. Sign-in with a password needs the Workers Paid plan. See [Cloudflare Workers](server.md#cloudflare-workers) and the template [`deploy/cloudflare`](../deploy/cloudflare/README.md). Nothing changes for the other hosts.
 - **New: the keys can be in HashiCorp Vault or OpenBao.** `MADAUTH_KEY_SERVICE=vault-transit` signs, hashes and encrypts through their transit engine, on every host, Cloudflare Workers included; Vault rotates the keys by itself. `VAULT_ADDR` and one of `VAULT_TOKEN`, `VAULT_TOKEN_FILE` and `VAULT_KUBERNETES_ROLE` configure it. Nothing changes for `local` and `aws-kms`. Moving to it is a clean cut that ends every session: see [Vault and OpenBao](server.md#vault-and-openbao).
 - **Fixed: an app that bundles `@madauth/server` with esbuild** no longer needs `pg` installed when it uses another database.
+- **New: impersonation.** A user with the role `impersonate` can use your app as another user for 30 minutes at most. The user is told by e-mail, and their account can't be changed meanwhile. See [Impersonation](server.md#impersonation). If you use it:
+  - Update your webhook receiver, then add `email.send_impersonated` and `user.impersonated` to `WEBHOOK_EVENTS`. Without the first, the user isn't told.
+  - Run the new version on every instance before you give someone the role: an older instance treats an impersonated session like the user's own.
+  - Refuse in your backends what only the user themselves may do, with `user.actor` of `createSessionVerifier` (the claim `act`).
+- **Check whether you already use a role named `impersonate`:** with this version, its holders can act as your other users. Rename it before you upgrade if they should not.
+- **New error codes** in `@madauth/web`: `not_while_impersonating` and `user_not_impersonable`. `MadauthUser` has `actor`, and `user.session_ended` a new `reason`: `impersonation_over`.
 
 ## To 0.7.14
 

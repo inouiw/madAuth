@@ -84,6 +84,8 @@ export interface NewSession {
   authTime: number | null;
   amr: string[];
   device: Device;
+  /** When it ends, for a session that isn't renewed beyond a time (an impersonation); else SESSION_RENEWAL_TTL from now. */
+  expiresAt?: number;
 }
 
 export class Sessions {
@@ -110,7 +112,7 @@ export class Sessions {
       ...session.device,
       createdAt: now,
       renewedAt: now,
-      expiresAt: now + this.renewalTtlMs,
+      expiresAt: session.expiresAt ?? now + this.renewalTtlMs,
     };
     const started = await this.store.create('session', record as unknown as Row);
     const [overLimit] = await Promise.all([this.dropEnded(session.userId, session.sessionVersion, session.id), this.cleanUp(now)]);
@@ -125,6 +127,11 @@ export class Sessions {
     const now = Date.now();
     const patch = { ...device, renewedAt: now, expiresAt: now + this.renewalTtlMs, ...(sessionVersion === undefined ? {} : { sessionVersion }) };
     return (await this.store.update('session', { id, userId }, patch)) === 1;
+  }
+
+  /** Records that a session was used now, without moving its end on (an impersonation): false if it is gone. */
+  async touch(id: string, userId: string): Promise<boolean> {
+    return (await this.store.update('session', { id, userId }, { renewedAt: Date.now() })) === 1;
   }
 
   /** The user's sessions that are still going (with their session version of now), the newest activity first. */

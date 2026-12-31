@@ -22,7 +22,8 @@ import { oidcRoutes } from './routes/oidc.js';
 import { body, error, isRecent, reauthRequired, signedInUser } from './routes/helpers.js';
 import { passwordRoutes } from './routes/password.js';
 import { clearChallenge, isSetupStep, setChallenge, type NextStep } from './routes/challenge.js';
-import { appOriginOf } from './routes/oauth.js';
+import { appOriginOf, redirectBack } from './routes/oauth.js';
+import { impersonationRoutes } from './routes/impersonation.js';
 import { smsRoutes } from './routes/sms.js';
 import { authenticatorRoutes, checkCode } from './routes/authenticator.js';
 import {
@@ -59,7 +60,17 @@ import { Connections } from './connections.js';
 import { ClientMetadataDocuments, THIRD_PARTY_CLIENTS_SETTING, parseThirdPartyClients, storedThirdPartyClients, type ThirdPartyClients } from './third-party-clients.js';
 import { OidcClients, clientInfo, parseClientFields } from './oidc-clients.js';
 import { RSA_SIGNING_ALG } from './keys.js';
-import { canSign, readToken, signRenewal, signSession, userFromClaims, type SessionClaims, type SessionExtra } from './tokens.js';
+import {
+  DEFAULT_IMPERSONATION_TTL,
+  IMPERSONATION_AMR,
+  IMPERSONATION_COOKIE,
+  IMPERSONATION_TYP,
+  allowedWhileImpersonating,
+  mayImpersonate,
+  protectedFromImpersonation,
+  type ImpersonationClaims,
+} from './impersonation.js';
+import { canSign, readToken, signRenewal, signSession, signToken, userFromClaims, type SessionClaims, type SessionExtra } from './tokens.js';
 import { parseUserSearch, searchUsers } from './user-search.js';
 import { EXPIRY_COOKIE, RENEWAL_COOKIE, RENEWAL_TYP, SESSION_COOKIE, SESSION_TYP, bearerTokenOf, type MadauthUser } from './user.js';
 import { Users, factorsAmong, preferredFirst, toMadauthUser, type StoredAccount, type StoredUser } from './users.js';
@@ -101,9 +112,10 @@ export interface SignIn {
 /**
  * Why a session ended, as `user.session_ended` tells it: `ended` from another session of the user's or by an admin,
  * `signed_out` at its browser (also by a sign-in there that goes on to a second step), `replaced` by a new session there,
- * `limit` by a new session of the user beyond MAX_SESSIONS_PER_USER (the one with the oldest activity).
+ * `limit` by a new session of the user beyond MAX_SESSIONS_PER_USER (the one with the oldest activity),
+ * `impersonation_over` for the session of an impersonation that whoever acted ended, or that ended with their role or own session.
  */
-export type SessionEndReason = 'ended' | 'signed_out' | 'replaced' | 'limit';
+export type SessionEndReason = 'ended' | 'signed_out' | 'replaced' | 'limit' | 'impersonation_over';
 
 /** What a request finds the server set up for: read from the store, so a change applies on every instance at once. */
 export interface MethodsNow {
@@ -147,6 +159,17 @@ export interface AppContext {
    * the user's other sessions: its time and `amr` stay, so the change doesn't count as a recent sign-in.
    */
   continueSession(c: Context, signIn: SignIn, sv: number): Promise<void>;
+  /**
+   * Whether the request has the renewal token of `signIn`'s session, with which an impersonation comes back to it.
+   */
+  hasRenewal(c: Context, signIn: SignIn): Promise<boolean>;
+  /**
+   * Starts a session as `target` at this browser until `expiresAt`, next to the session of `actor`, which stays: see
+   * impersonation.ts. It counts as no sign-in of the user's. Resolves to the user with their `actor`.
+   */
+  startImpersonation(c: Context, actor: SignIn, target: StoredUser, expiresAt: number): Promise<MadauthUser>;
+  /** Ends the impersonation at this browser, if there is one; the request's next look at the session finds the actor's own. */
+  endImpersonation(c: Context): Promise<void>;
   /** Ends the session at this browser (its record goes, `user.session_ended` with `signed_out`), and a sign-in that waits for its second step. */
   signOut(c: Context): Promise<void>;
   /**
@@ -267,35 +290,31 @@ export function createApp(config: MadauthConfig): Hono {
     };
   };
 
+  const clearImpersonation = (c: Context) => {
+    if (getCookie(c, IMPERSONATION_COOKIE) !== undefined) deleteCookie(c, IMPERSONATION_COOKIE, { path: '/auth', secure });
+  };
+  /** Sets the session token's cookie, and the one that tells the web library when it expires. */
+  const setSessionToken = (c: Context, token: string, ttlSeconds: number) => {
+    setCookie(c, SESSION_COOKIE, token, { path: '/', domain: cookieDomain, httpOnly: true, secure, sameSite: 'Lax', maxAge: ttlSeconds });
+    // Kept as long as the session can be renewed: an expiry time in the past means "renew before use".
+    setCookie(c, EXPIRY_COOKIE, String(Math.floor(Date.now() / 1000) + ttlSeconds), { path: '/', domain: cookieDomain, secure, sameSite: 'Lax', maxAge: renewalTtlSeconds });
+  };
   /**
    * Sets the cookies of a session: the session token for app backends, the renewal token for this server
    * only, and the expiry time for the web library.
    */
   const issueSession = async (c: Context, user: MadauthUser, amr: string[], extra?: SessionExtra) => {
+    // Whoever's session starts or goes on here, an impersonation at this browser is over.
+    clearImpersonation(c);
     const [sessionToken, renewalToken] = await Promise.all([
       signSession(keys, issuer, sessionTtlSeconds, user, amr, extra),
       signRenewal(keys, issuer, renewalTtlSeconds, user, amr, extra),
     ]);
-    setCookie(c, SESSION_COOKIE, sessionToken, {
-      path: '/',
-      domain: cookieDomain,
-      httpOnly: true,
-      secure,
-      sameSite: 'Lax',
-      maxAge: sessionTtlSeconds,
-    });
+    setSessionToken(c, sessionToken, sessionTtlSeconds);
     // Without a Domain, so sibling hosts that get the session cookie through COOKIE_DOMAIN never get this one.
     setCookie(c, RENEWAL_COOKIE, renewalToken, {
       path: '/auth',
       httpOnly: true,
-      secure,
-      sameSite: 'Lax',
-      maxAge: renewalTtlSeconds,
-    });
-    // Kept as long as the session can be renewed: an expiry time in the past means "renew before use".
-    setCookie(c, EXPIRY_COOKIE, String(Math.floor(Date.now() / 1000) + sessionTtlSeconds), {
-      path: '/',
-      domain: cookieDomain,
       secure,
       sameSite: 'Lax',
       maxAge: renewalTtlSeconds,
@@ -305,6 +324,7 @@ export function createApp(config: MadauthConfig): Hono {
     deleteCookie(c, SESSION_COOKIE, { path: '/', domain: cookieDomain, secure });
     deleteCookie(c, RENEWAL_COOKIE, { path: '/auth', secure });
     deleteCookie(c, EXPIRY_COOKIE, { path: '/', domain: cookieDomain, secure });
+    clearImpersonation(c);
   };
   /** An admin's own change that would take the role `admin` from them: another admin has to make it. */
   const ownAdminRole = (c: Context, message: string) => c.json({ error: 'own_admin_role', message }, 403);
@@ -363,14 +383,79 @@ export function createApp(config: MadauthConfig): Hono {
     return started || (await sessions.renew(id, renewal.sub, device(c))) ? id : null;
   };
 
+  /** The impersonation in the request's cookies, going on or not; null if there is none or its time is over. */
+  const impersonationClaims = (c: Context) => readToken<ImpersonationClaims>(keys, issuer, IMPERSONATION_TYP, getCookie(c, IMPERSONATION_COOKIE));
+
   /**
-   * The user of the request's session and when they signed in, or null if there is none or it has ended. A
-   * session token that is missing, expired, past half of its lifetime or carries outdated claims or an outdated
+   * The user who is impersonated, as stored, while the impersonation goes on: the actor's own session is at this
+   * browser, was not ended, and they still have the role; the user may still be impersonated, and the
+   * impersonation's session was not ended either (by the user, an admin or a password reset). Else null.
+   */
+  const impersonatedUser = async (c: Context, claims: ImpersonationClaims): Promise<StoredUser | null> => {
+    const own = await tokenClaims(c, RENEWAL_COOKIE, RENEWAL_TYP);
+    if (!own || own.sub !== claims.act.sub || own.sid !== claims.asid) return null;
+    const [actor, target, ownGoes, goes] = await Promise.all([users.findById(own.sub), users.findById(claims.sub), sessions.exists(own.sub, claims.asid), sessions.exists(claims.sub, claims.sid)]);
+    if (!ownGoes || !goes || !actor || actor.sessionVersion !== own.sv || !mayImpersonate(actor)) return null;
+    return target && target.sessionVersion === claims.sv && !protectedFromImpersonation(target) ? target : null;
+  };
+
+  /** Ends the session of an impersonation: its record goes, and `user.session_ended` is sent if this request ended it. */
+  const endImpersonated = async (claims: ImpersonationClaims): Promise<void> => {
+    const ended = await sessions.end(claims.sub, claims.sid);
+    const user = ended && ctx.webhook?.wants('user.session_ended') ? await users.findById(ended.userId) : null;
+    if (ended && user) await ctx.sessionsEnded(user, [ended], 'impersonation_over');
+  };
+
+  /** Sets a session token for the impersonated user that names the actor, for SESSION_TTL but never beyond the impersonation's end. */
+  const issueImpersonated = async (c: Context, user: MadauthUser, claims: Pick<ImpersonationClaims, 'sv' | 'sid' | 'act'>, endsAt: number) => {
+    const ttl = Math.max(1, Math.min(sessionTtlSeconds, endsAt - Math.floor(Date.now() / 1000)));
+    // Without auth_time: the user didn't sign in, so nothing that asks for a recent sign-in takes this session.
+    setSessionToken(c, await signSession(keys, issuer, ttl, user, [IMPERSONATION_AMR], { sv: claims.sv, sid: claims.sid, act: { sub: claims.act.sub } }), ttl);
+  };
+
+  /** What a request of an impersonation knows of the user: no recent sign-in, and who acts. */
+  const impersonatedSignIn = (stored: StoredUser, claims: Pick<ImpersonationClaims, 'sid' | 'act'>, endsAt: number): SignIn => ({
+    user: { ...toMadauthUser(stored), amr: [IMPERSONATION_AMR], sessionId: claims.sid, actor: { id: claims.act.sub, expiresAt: endsAt * 1000 } },
+    stored,
+    signedInAt: null,
+    amr: [IMPERSONATION_AMR],
+    sessionId: claims.sid,
+  });
+
+  /** The impersonation at this browser while it goes on, its session token renewed on the way like any other; null (and over for good) otherwise. */
+  const currentImpersonation = async (c: Context): Promise<SignIn | null> => {
+    const claims = await impersonationClaims(c);
+    if (!claims) return null;
+    const stored = await impersonatedUser(c, claims);
+    if (!stored) {
+      await endImpersonated(claims);
+      clearImpersonation(c);
+      return null;
+    }
+    const signIn = impersonatedSignIn(stored, claims, claims.exp);
+    const token = await tokenClaims(c, SESSION_COOKIE, SESSION_TYP);
+    // One that already lasts to the end needs no renewal, however old it is.
+    const fresh = !!token && (token.exp >= claims.exp || Date.now() / 1000 - token.iat <= sessionTtlSeconds / 2);
+    if (token?.sid !== claims.sid || !fresh || token.email !== signIn.user.email || !sameClaims(token.claims, signIn.user.claims)) {
+      await sessions.touch(claims.sid, claims.sub);
+      await issueImpersonated(c, signIn.user, claims, claims.exp);
+    }
+    return signIn;
+  };
+
+  /**
+   * The user of the request's session and when they signed in, or null if there is none or it has ended. During an
+   * impersonation that is the impersonated user, with the `actor`; once it is over, the actor again, by the renewal
+   * token of their own session. A session token that is missing, expired, past half of its lifetime or carries outdated claims or an outdated
    * address is replaced on the way, if the request has a valid renewal token: the user and their claims are
    * checked again, and new cookies are set.
    */
   const currentSignIn = async (c: Context): Promise<SignIn | null> => {
-    const session = await tokenClaims(c, SESSION_COOKIE, SESSION_TYP);
+    const impersonation = await currentImpersonation(c);
+    if (impersonation) return impersonation;
+    const token = await tokenClaims(c, SESSION_COOKIE, SESSION_TYP);
+    // An impersonation's session token counts here only with the impersonation itself, checked above.
+    const session = token?.act ? null : token;
     // The claims are read again, so a change shows the next time the app checks the session.
     const user = session ? await checked(session) : null;
     if (session && user && sameClaims(user.user.claims, session.claims) && user.user.email === session.email && Date.now() / 1000 - session.iat <= sessionTtlSeconds / 2) {
@@ -467,6 +552,8 @@ export function createApp(config: MadauthConfig): Hono {
    * and sends `user.session_ended`. Nothing for a session that is gone, or from before madAuth 0.7.5.
    */
   const endBrowserSession = async (c: Context, reason: SessionEndReason): Promise<void> => {
+    // During an impersonation, both sessions end: whoever acts, and the one they act in.
+    await ctx.endImpersonation(c);
     const token = (await tokenClaims(c, RENEWAL_COOKIE, RENEWAL_TYP)) ?? (await tokenClaims(c, SESSION_COOKIE, SESSION_TYP));
     const ended = token?.sid ? await sessions.end(token.sub, token.sid) : null;
     const user = ended && ctx.webhook?.wants('user.session_ended') ? await users.findById(ended.userId) : null;
@@ -513,6 +600,28 @@ export function createApp(config: MadauthConfig): Hono {
       const sid = sessionId ?? newSessionId();
       if (sessionId === null) await startRecord({ id: sid, userId: user.id, sessionVersion: sv, authTime, amr, device: device(c) });
       await issueSession(c, user, amr, { sv, ...(authTime !== null ? { auth_time: authTime } : {}), sid });
+    },
+    async hasRenewal(c, { user, sessionId }) {
+      const own = await tokenClaims(c, RENEWAL_COOKIE, RENEWAL_TYP);
+      return !!own?.sid && own.sub === user.id && own.sid === sessionId;
+    },
+    async startImpersonation(c, actor, target, expiresAt) {
+      const now = Math.floor(Date.now() / 1000);
+      const endsAt = Math.floor(expiresAt / 1000);
+      const claims = { sub: target.id, sv: target.sessionVersion, sid: newSessionId(), act: { sub: actor.user.id }, asid: actor.sessionId! };
+      // Without the actor's device: the user sees the impersonation among their sessions, not where its actor sits.
+      const nowhere = { ip: null, browser: null, os: null };
+      await startRecord({ id: claims.sid, userId: target.id, sessionVersion: target.sessionVersion, authTime: null, amr: [IMPERSONATION_AMR], device: nowhere, expiresAt });
+      const ttl = endsAt - now;
+      const token = await signToken(keys, issuer, IMPERSONATION_TYP, claims, ttl);
+      setCookie(c, IMPERSONATION_COOKIE, token, { path: '/auth', httpOnly: true, secure, sameSite: 'Lax', maxAge: ttl });
+      const { user } = impersonatedSignIn(target, claims, endsAt);
+      await issueImpersonated(c, user, claims, endsAt);
+      return user;
+    },
+    async endImpersonation(c) {
+      const claims = await impersonationClaims(c);
+      if (claims) await endImpersonated(claims);
     },
     async signOut(c) {
       await endBrowserSession(c, 'signed_out');
@@ -634,6 +743,18 @@ export function createApp(config: MadauthConfig): Hono {
     await next();
   });
 
+  // An impersonated session reads, and ends: everything else is refused, whatever the route (see impersonation.ts).
+  app.use('/auth/*', async (c, next) => {
+    if (getCookie(c, IMPERSONATION_COOKIE) === undefined || allowedWhileImpersonating(c.req.method, c.req.path)) return next();
+    // An impersonation that is over holds nothing back.
+    if (!(await currentSignIn(c))?.user.actor) return next();
+    // A provider's button leaves the page: the browser goes back there, with the error.
+    const provider = c.req.method === 'GET' ? /^\/auth\/providers\/([a-z0-9-]+)\/start$/.exec(c.req.path)?.[1] : undefined;
+    const page = provider ? ctx.allowedUrl(c.req.query('return_to')) : null;
+    if (provider && page) return redirectBack(c, page.href, provider)('not_while_impersonating');
+    return c.json({ error: 'not_while_impersonating', message: 'Not possible while impersonating a user: end the impersonation first.' }, 403);
+  });
+
   app.get('/health', (c) => c.text('ok'));
 
   app.get('/.well-known/jwks.json', async (c) => {
@@ -736,6 +857,7 @@ export function createApp(config: MadauthConfig): Hono {
   });
 
   sessionRoutes(app, ctx);
+  impersonationRoutes(app, ctx, config.impersonationTtlSeconds ?? DEFAULT_IMPERSONATION_TTL);
 
   // --- Account ---
 

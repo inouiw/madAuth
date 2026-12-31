@@ -36,6 +36,14 @@ main {
   color: light-dark(#17181a, #f1f2f3);
 }
 
+/* Stays in view while the page scrolls. */
+madauth-impersonation-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+}
+
 [hidden] {
   display: none !important;
 }
@@ -71,6 +79,11 @@ main {
   color: light-dark(#17181a, #f1f2f3);
   background: light-dark(#fff, #232428);
   cursor: pointer;
+}
+
+/* Below the impersonation banner. */
+.impersonating #theme-toggle {
+  top: 72px;
 }
 
 #theme-toggle:hover {

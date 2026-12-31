@@ -24,6 +24,7 @@ import { fail, isSecondFactor, ok, toErrorCode, type MadauthError, type MadauthU
 import type { Core } from './scopes/core.js';
 import { createAdminApi } from './scopes/admin.js';
 import { createSessionsApi } from './scopes/sessions.js';
+import { createImpersonationApi } from './scopes/impersonation.js';
 import { createDeviceApi } from './scopes/device.js';
 import { createConnectionsApi, createConsentApi } from './scopes/connections.js';
 import { createTokensApi } from './scopes/tokens.js';
@@ -156,11 +157,22 @@ function renew(): Promise<boolean> {
   return renewing;
 }
 
+let impersonationTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Asks for the session once an impersonation's time is over: the server answers with the actor's own. */
+function watchImpersonation(next: MadauthUser | null): void {
+  clearTimeout(impersonationTimer);
+  const end = next?.actor?.expiresAt;
+  // Ten seconds at least, so a browser whose clock is ahead of the server's doesn't ask all the time.
+  if (end) impersonationTimer = setTimeout(() => void Madauth.getSession(), Math.max(9_000, end - Date.now()) + 1000);
+}
+
 function setUser(next: MadauthUser | null, notifyAlways = false): void {
   const changed = notifyAlways || !userKnown || !sameUser(user, next);
   const signedIn = next !== null && !sameUser(user, next);
   user = next;
   userKnown = true;
+  watchImpersonation(next);
   if (signedIn) for (const provider of state?.providers.values() ?? []) provider.onSignedIn?.();
   if (!changed) return;
   for (const listener of [...listeners]) {
@@ -884,6 +896,9 @@ export const Madauth = {
   /** The signed-in user's sessions: where they are signed in, and ending one or all others. */
   sessions: createSessionsApi(core),
 
+  /** Acting as another user, for users with the role `impersonate`; `<madauth-impersonation-banner>` shows it. */
+  impersonation: createImpersonationApi(core, () => setUser(null)),
+
   /** Reading and setting claims and settings, for users with the role `admin`. */
   admin: createAdminApi(core),
   /** Approving a device's sign-in (a TV, a command-line tool) on a custom screen; the dialog does it with `showDeviceApprovalDialog`. */
@@ -990,6 +1005,7 @@ export function resetMadauthForTests(): void {
   state = undefined;
   generation++;
   renewing = undefined;
+  clearTimeout(impersonationTimer);
   user = null;
   userKnown = false;
   pendingError = undefined;

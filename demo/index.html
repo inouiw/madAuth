@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
+    <!-- Shown only while someone acts as another user: see "Impersonation" below. -->
+    <madauth-impersonation-banner></madauth-impersonation-banner>
     <button id="theme-toggle" type="button">
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z" />
@@ -189,6 +191,30 @@
             <div class="api-detail" hidden>
               <p>Deletes the signed-in user with their sign-in methods and claims, for good; the page asks first. Once the authenticator app is set up, a current code from it is needed.</p>
               <label data-needs-authenticator hidden>Code from the app, or a recovery code <input data-param="code" type="text" autocomplete="off" spellcheck="false" /></label>
+            </div>
+          </li>
+        </ul>
+
+        <h3>Impersonation</h3>
+        <p>
+          For users with the role <code>impersonate</code>, which admins give with <code>setClaims</code>; the role
+          <code>admin</code> alone does not do. It shows the app as another user sees it, for 30 minutes at most, with a
+          banner at the top. Their account can't be changed meanwhile, and they get an e-mail about it.
+          <span data-hosted hidden>Visitors don't get the role on madauth.com.</span>
+        </p>
+        <ul class="api-list">
+          <li class="api-method" data-call="startImpersonation">
+            <button type="button" class="api-row" aria-expanded="false">Madauth.impersonation.start(options)</button>
+            <div class="api-detail" hidden>
+              <p>Acts as the user with this address, within two minutes of signing in. Not possible for admins, other users with the role, and addresses that aren't confirmed.</p>
+              <label>E-mail <input data-param="email" type="email" autocomplete="off" spellcheck="false" /></label>
+              <label>Reason (optional; the user reads it in their e-mail) <input data-param="reason" type="text" maxlength="200" autocomplete="off" /></label>
+            </div>
+          </li>
+          <li class="api-method" data-call="endImpersonation">
+            <button type="button" class="api-row" aria-expanded="false">Madauth.impersonation.end()</button>
+            <div class="api-detail" hidden>
+              <p>Goes back to your own session, like the button in the banner.</p>
             </div>
           </li>
         </ul>

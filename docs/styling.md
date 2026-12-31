@@ -96,6 +96,22 @@ The methods dialog (`Madauth.showManageSignInMethodsDialog()`) is up to 560px wi
 
 To change more than the look, e.g. the layout or the texts, build your own screen with the same methods the dialog uses: see [Building your own login screen](custom-ui.md).
 
+## The impersonation banner
+
+`<madauth-impersonation-banner>` shows as whom someone [acts](server.md#impersonation), and nothing in every other session. It uses `--madauth-font` and the dialog's [language](#language), and has the parts `banner` (the strip), `text`, `button` and `error` (the message when ending it failed):
+
+```css
+madauth-impersonation-banner {
+  display: block;
+  position: sticky;
+  top: 0;
+}
+
+madauth-impersonation-banner::part(banner) {
+  background: #fde68a;
+}
+```
+
 ## Attributes
 
 | Attribute | Default | Description |

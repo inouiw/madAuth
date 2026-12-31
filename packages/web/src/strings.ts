@@ -287,7 +287,17 @@ export const en = {
       othersEnded: (count: number) => (count === 1 ? '1 other session ended.' : `${count} other sessions ended.`),
       /** `reauth_required` of ending a session. */
       reauth: 'For your security, sign in again to end a session.',
+      /** Instead of the device: the session of someone with the role `impersonate`. */
+      impersonation: 'Support access: someone is using the app as you',
+      endImpersonation: 'End the support access',
     },
+  },
+  /** `<madauth-impersonation-banner>`. */
+  impersonation: {
+    label: 'Impersonation',
+    actingAs: (user: string, until?: string) => `You are acting as ${user}${until ? ` until ${until}` : ''}.`,
+    end: 'End',
+    failed: 'This could not be ended. Please try again.',
   },
   addPassword: {
     heading: 'Add a password',
@@ -530,6 +540,7 @@ export const en = {
     same_email: 'This is your email address already.',
     consent_not_found: 'This request is unknown, has expired or was answered already. Start again in the app that asked.',
     connection_not_found: 'This connection has ended already.',
+    not_while_impersonating: 'This can’t be changed while you act as another user. End that first.',
     invalid_scopes: 'Something this key should do does not exist any more. Please try again.',
   } satisfies Partial<Record<MadauthErrorCode, string>>,
   /** For every other error code. */
@@ -772,7 +783,15 @@ export const de: Strings = {
       ended: 'Sitzung beendet.',
       othersEnded: (count) => (count === 1 ? '1 andere Sitzung beendet.' : `${count} andere Sitzungen beendet.`),
       reauth: 'Melden Sie sich zu Ihrer Sicherheit erneut an, um eine Sitzung zu beenden.',
+      impersonation: 'Support-Zugriff: Jemand verwendet die App in Ihrem Namen',
+      endImpersonation: 'Support-Zugriff beenden',
     },
+  },
+  impersonation: {
+    label: 'Handeln als anderer Benutzer',
+    actingAs: (user, until) => `Sie handeln als ${user}${until ? ` bis ${until} Uhr` : ''}.`,
+    end: 'Beenden',
+    failed: 'Das konnte nicht beendet werden. Bitte versuchen Sie es erneut.',
   },
   addPassword: {
     heading: 'Passwort hinzufügen',
@@ -993,6 +1012,7 @@ export const de: Strings = {
     same_email: 'Das ist bereits Ihre E-Mail-Adresse.',
     consent_not_found: 'Diese Anfrage ist unbekannt, abgelaufen oder wurde schon beantwortet. Starten Sie sie in der App, die gefragt hat, neu.',
     connection_not_found: 'Diese Verbindung ist bereits getrennt.',
+    not_while_impersonating: 'Das lässt sich nicht ändern, während Sie als ein anderer Benutzer handeln. Beenden Sie das zuerst.',
     invalid_scopes: 'Etwas, was dieser Schlüssel dürfen soll, gibt es nicht mehr. Bitte versuchen Sie es erneut.',
   },
   errorFallback: 'Die Anmeldung ist derzeit nicht möglich.',

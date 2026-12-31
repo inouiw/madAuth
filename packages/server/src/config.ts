@@ -1,4 +1,5 @@
 import type { JWTVerifyGetKey } from 'jose';
+import { DEFAULT_IMPERSONATION_TTL, MAX_IMPERSONATION_TTL } from './impersonation.js';
 import { createLocalKeyService, deploymentOf, parseSigningKeys, type KeyService } from './key-service.js';
 import { generateSigningKey, generateWebhookKey } from './keys.js';
 import { isValidEmail, normalizeEmail } from './password.js';
@@ -31,6 +32,8 @@ export interface MadauthConfig {
   sessionTtlSeconds: number;
   /** How long a session can be renewed without signing in again, counted from its last renewal (SESSION_RENEWAL_TTL). */
   renewalTtlSeconds: number;
+  /** How long an impersonation lasts at most, in seconds (IMPERSONATION_TTL). Default: 30 minutes; at most an hour. */
+  impersonationTtlSeconds?: number;
   /** Cookie domain, e.g. `.example.com` (COOKIE_DOMAIN). */
   cookieDomain?: string;
   /**
@@ -159,6 +162,7 @@ export const envVars = {
   API_KEY_SCOPES_URL: false,
   SESSION_TTL: false,
   SESSION_RENEWAL_TTL: false,
+  IMPERSONATION_TTL: false,
   COOKIE_DOMAIN: false,
   CLIENT_IP_HEADER: false,
 } as const;
@@ -286,6 +290,12 @@ export async function readConfig(runtime: Runtime, env: Env, overrides: ConfigOv
     );
   }
 
+  const impersonationValue = read('IMPERSONATION_TTL');
+  const impersonationTtlSeconds = impersonationValue ? Number(impersonationValue) : DEFAULT_IMPERSONATION_TTL;
+  if (!Number.isInteger(impersonationTtlSeconds) || impersonationTtlSeconds < 60 || impersonationTtlSeconds > MAX_IMPERSONATION_TTL) {
+    throw new ConfigError(`IMPERSONATION_TTL must be a whole number of seconds from 60 to ${MAX_IMPERSONATION_TTL} but is "${impersonationValue}".`);
+  }
+
   const keyService = await keyServiceFromEnv(runtime, read, issuer, renewalTtlSeconds);
 
   const allowedOrigins = require('ALLOWED_ORIGINS')
@@ -363,6 +373,7 @@ export async function readConfig(runtime: Runtime, env: Env, overrides: ConfigOv
     passkeyRpId,
     sessionTtlSeconds,
     renewalTtlSeconds,
+    impersonationTtlSeconds,
     cookieDomain: read('COOKIE_DOMAIN'),
     clientIpHeader,
     authenticatorIssuer: read('AUTHENTICATOR_ISSUER'),

@@ -17,6 +17,12 @@ export interface MadauthUser {
    * ended sessions checks it. Present on a user that comes with a session, except one from before madAuth 0.7.5.
    */
   sessionId?: string;
+  /**
+   * Who acts as this user, when the session is an impersonation (see "Impersonation" in docs/server.md): the id of a
+   * user with the role `impersonate`. Absent in every other session. Refuse sensitive actions when it is there.
+   * `expiresAt` (milliseconds since 1970), when the impersonation ends, is only in madAuth's own answers.
+   */
+  actor?: { id: string; expiresAt?: number };
 }
 
 /** The longest name madAuth keeps: typed at sign-up or given by a provider; longer ones are cut. */

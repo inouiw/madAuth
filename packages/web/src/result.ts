@@ -19,6 +19,11 @@ export interface MadauthUser {
    * Present on a user that comes with a session, except one from before madAuth 0.7.5.
    */
   sessionId?: string;
+  /**
+   * Who acts as this user, when the session is an impersonation (`Madauth.impersonation`): their user id, and when it
+   * ends (milliseconds since 1970). Absent in every other session.
+   */
+  actor?: { id: string; expiresAt?: number };
 }
 
 /** The second factors, in the order a sign-in offers them: a passkey, a code from the authenticator app, one sent by SMS. */
@@ -96,6 +101,8 @@ const errorCodes = [
   'same_email',
   'consent_not_found',
   'connection_not_found',
+  'not_while_impersonating',
+  'user_not_impersonable',
   'unknown',
 ] as const;
 

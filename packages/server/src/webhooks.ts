@@ -17,6 +17,7 @@ export const WEBHOOK_TYPES = [
   'email.send_password_reset_no_password',
   'email.send_email_change',
   'email.send_email_changed',
+  'email.send_impersonated',
   'sms.send_code',
   'user.signing_up',
   'user.signed_up',
@@ -34,6 +35,7 @@ export const WEBHOOK_TYPES = [
   'user.method_added',
   'user.method_removed',
   'user.sign_in_reset',
+  'user.impersonated',
   'user.api_key_created',
   'user.api_key_revoked',
   'provider.added',
@@ -50,6 +52,7 @@ export const EMAIL_TYPES = [
   'email.send_password_reset_no_password',
   'email.send_email_change',
   'email.send_email_changed',
+  'email.send_impersonated',
 ] as const satisfies readonly WebhookType[];
 
 /** The calls that hand over an SMS: `sms.send_code`, the code a user confirms their number or signs in with. */

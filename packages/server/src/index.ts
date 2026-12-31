@@ -16,6 +16,7 @@ export {
 export { columnName, columnType, createTablesSql, tableName, upgradeTablesSql, type SqlDialect } from './store/sql.js';
 export type { MadauthUser } from './user.js';
 export { MADAUTH_SCOPES, parseAppScopes, type ApiKeyInfo, type MadauthScope, type Scope } from './api-keys.js';
+export { IMPERSONATE_ROLE } from './impersonation.js';
 export { ADMIN_ROLE, parseClaims, parseRoles, type Claims } from './claims.js';
 export {
   METHODS,
