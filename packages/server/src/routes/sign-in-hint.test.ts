@@ -92,6 +92,12 @@ describe('the sign-in hint', () => {
     // Not the password someone (perhaps someone else) typed: nobody signs in with it yet.
     expect(hook.lastEmail()).toMatchObject({ type: 'email.send_no_account', data: { to: GRACE } });
     expect(hook.lastEmail()!.data.methods).toBeUndefined();
+    // Nor the user of that sign-up: the call is the same as for an address madAuth doesn't know.
+    expect(hook.lastEmail()!.data.user).toBeUndefined();
+
+    // Counted with the sign-up's e-mails: none for the next minute.
+    expect((await hint(app, GRACE)).status).toBe(202);
+    expect(hook.emails()).toHaveLength(1);
   });
 
   it('H5: a user who signs in gets one e-mail a minute, whatever it is for', async () => {

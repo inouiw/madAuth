@@ -125,13 +125,22 @@ export function createEmails(ctx: AppContext, users: Users, webhook: WebhookClie
     async sendNoAccountEmail(email, user, target, locale) {
       const type = 'email.send_no_account';
       if (!webhook.wants(type)) return true;
-      const data = { link: target.href, site: target.host, locale };
-      if (user) return sendLimited(user, type, data);
+      // Without `user`, also for a sign-up nobody finished: its name may be someone else's words, and the
+      // call is the same for every address nobody signs in with.
+      const send = async (to: string): Promise<boolean> => {
+        const result = await webhook.call(type, { to, link: target.href, site: target.host, locale }, WEBHOOK_TIMEOUT_MS);
+        if (!result.ok) console.error(`[madauth] Webhook "${type}" for ${to} failed: ${result.reason}`);
+        return result.ok;
+      };
+      if (user) {
+        if (Date.now() - user.lastMailAt < MAIL_INTERVAL_MS) return true;
+        if (!(await send(user.email))) return false;
+        await users.updateUser(user.id, { lastMailAt: Date.now() });
+        return true;
+      }
       const emailNormalized = normalizeEmail(email);
       if (!(await users.claimNoAccountMail(emailNormalized, MAIL_INTERVAL_MS))) return true;
-      const result = await webhook.call(type, { to: email, ...data }, WEBHOOK_TIMEOUT_MS);
-      if (result.ok) return true;
-      console.error(`[madauth] Webhook "${type}" for ${email} failed: ${result.reason}`);
+      if (await send(email)) return true;
       // After a failure the address can be asked for again right away.
       await users.releaseNoAccountMail(emailNormalized);
       return false;

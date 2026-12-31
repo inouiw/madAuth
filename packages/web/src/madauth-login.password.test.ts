@@ -167,6 +167,8 @@ describe('<madauth-login> with e-mail & password', () => {
     expect($('[part="error"]')).toBeNull();
     expect($('.notice[role="status"]')!.textContent).toContain('We sent an email to Nobody@Example.com. It says how this address signs in, or that it has no account.');
     expect($('form.signin')).not.toBeNull();
+    // The button is gone with the error: the focus is back in the form.
+    expect(login().shadowRoot!.activeElement).toBe($('form.signin input[name="email"]'));
 
     // An address with an account: its owner is told how it signs in, the dialog says the same.
     await fill({ email: 'grace@example.com', password: 'wrong' });

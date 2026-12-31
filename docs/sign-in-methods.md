@@ -88,7 +88,7 @@ Someone who can't sign in often doesn't know why: the wrong address of several, 
 
 The server offers it when its webhook takes `email.send_sign_in_hint`; `/auth/config` says so (`email.signInHint`: `all` or `accounts`). `npx @madauth/server init` lists both types with every e-mail method; your receiver must send them.
 
-What is still visible: while your receiver is down, the request fails with `temporarily_unavailable` for an address that would get an e-mail, and answers `202` for one that gets none. With both types in the list that is every address, so nothing shows.
+What is still visible: without `email.send_no_account` in the list, an address without an account is answered at once, and one with an account after your receiver took the e-mail, so the answer time tells them apart, as for the other optional e-mails (see [No account enumeration](password-security.md#no-account-enumeration)): keep the type in the list unless your receiver must not write to strangers. And while your receiver is down, the request fails with `temporarily_unavailable` for an address that would get an e-mail, and answers `202` for one that gets none. With both types in the list that is every address, so nothing shows.
 
 Code: [`routes/sign-in-hint.ts`](../packages/server/src/routes/sign-in-hint.ts), `claimNoAccountMail` in [`users.ts`](../packages/server/src/users.ts), `sendSignInHint` in [`madauth-login.ts`](../packages/web/src/madauth-login.ts).
 

@@ -1,6 +1,6 @@
 # Upgrading
 
-## To the next version
+## To 0.7.18
 
 - **New: the sign-in hint.** A sign-in that fails with `invalid_credentials` now says "Email or password is wrong, or there is no account for this address", and madAuth's dialog offers "Email me how I sign in": the address gets an e-mail that names its sign-in methods, or says that it has no account. The page learns nothing. See [The sign-in hint](sign-in-methods.md#the-sign-in-hint). To offer it:
   - Update your webhook receiver, then add `email.send_sign_in_hint` and `email.send_no_account` to `WEBHOOK_EVENTS`. Without the first, nothing changes but the message. Without the second, an address without an account gets no e-mail.

@@ -1217,6 +1217,9 @@ export class MadauthLogin extends LitElement {
     }
     const all = Madauth.email.signInHint === 'all';
     this.notice = (strings) => (all ? strings.signInHint.sentAll(email) : strings.signInHint.sentAccounts(email));
+    // The button went with the error: the focus goes back to the form, not to the page behind the dialog.
+    await this.updateComplete;
+    this.focusView();
   }
 
   private get viewTitle(): string {
