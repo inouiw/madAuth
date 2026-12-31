@@ -428,6 +428,17 @@ export class Providers {
     fields: ProviderFields,
     by: string | null,
   ): Promise<{ provider: StoredProvider } | { error: 'provider_exists' } | { error: 'too_many_providers' } | { error: 'issuer_bound'; issuer: string } | DomainTaken> {
+    // Why the list has no place for it. Asked before the id is bound to the issuer, which is for good, and again at the write.
+    const refusal = (providers: readonly StoredProvider[]) => {
+      if (providers.some((p) => p.id === id)) return { error: 'provider_exists' } as const;
+      // Connections and the other providers are counted apart.
+      const connection = fields.domains !== undefined;
+      if (providers.filter((p) => isConnection(p) === connection).length >= (connection ? MAX_CONNECTIONS : MAX_PROVIDERS)) return { error: 'too_many_providers' } as const;
+      const taken = domainTaken(providers, id, fields.domains ?? []);
+      return taken ? ({ error: 'domain_taken', ...taken } as const) : null;
+    };
+    const refused = refusal(await this.list());
+    if (refused) return refused;
     if (kind === 'oidc') {
       const bound = await this.bindIssuer(id, fields.issuer!, by);
       if (bound !== fields.issuer) return { error: 'issuer_bound', issuer: bound };
@@ -447,21 +458,17 @@ export class Providers {
       ...(kind === 'apple' ? { teamId: fields.teamId!, keyId: fields.keyId!, bundleIds: fields.bundleIds ?? [] } : {}),
     };
     // Set on every attempt, as the setting's change may run again.
-    let full = false;
-    let taken: ReturnType<typeof domainTaken>;
+    let late: ReturnType<typeof refusal> = null;
     const added = await this.settings.change<unknown>(
       PROVIDERS_SETTING,
       (current) => {
         const providers = this.parse(current);
-        // Connections and the other providers are counted apart.
-        full = providers.filter((p) => isConnection(p) === isConnection(provider)).length >= (isConnection(provider) ? MAX_CONNECTIONS : MAX_PROVIDERS);
-        taken = domainTaken(providers, id, provider.domains ?? []);
-        return full || taken || providers.some((p) => p.id === provider.id) ? null : [...providers, provider];
+        late = refusal(providers);
+        return late ? null : [...providers, provider];
       },
       by,
     );
-    if (added) return { provider };
-    return full ? { error: 'too_many_providers' } : taken ? { error: 'domain_taken', ...taken } : { error: 'provider_exists' };
+    return added ? { provider } : (late ?? { error: 'provider_exists' });
   }
 
   /** Changes the given fields of a provider (see {@link ProviderFields}); refused if another connection has one of the domains. */

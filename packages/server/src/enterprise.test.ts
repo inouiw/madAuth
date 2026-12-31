@@ -2,7 +2,7 @@
 // The rules are in docs/enterprise-security.md; update it when you change one.
 import { decodeJwt } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectionFor, connectionIssuerProblem, emailDomain, inDomains, normalizeDomain, parseDomains } from './enterprise.js';
+import { addressForms, connectionFor, connectionIssuerProblem, emailDomain, inDomains, normalizeDomain, parseDomains } from './enterprise.js';
 import { MAX_CONNECTIONS, MAX_PROVIDERS, Providers, parseProviderFields, type StoredProvider } from './providers.js';
 import { Settings } from './settings.js';
 import { createSqliteAdapter } from './store/sqlite.js';
@@ -136,7 +136,8 @@ describe('admins manage connections', () => {
       startUrl: 'https://auth.example.com/auth/providers/acme/start',
     });
     const other = { ...CONNECTION, id: 'beta', name: 'Beta', issuer: beta.issuer };
-    expect(await made.call('providers/add', { ...other, domains: 'beta.com ACME.de' })).toEqual({ error: 'invalid_provider', message: expect.stringContaining('"acme" has the domain "acme.de"') });
+    // Refused, it doesn't bind the id to its issuer: the next one has another.
+    expect(await made.call('providers/add', { ...other, issuer: acme.issuer, domains: 'beta.com ACME.de' })).toEqual({ error: 'invalid_provider', message: expect.stringContaining('"acme" has the domain "acme.de"') });
     expect((await made.call('providers/add', { ...other, domains: 'beta.com' })).provider).toMatchObject({ domains: ['beta.com'] });
     expect(await made.call('providers/update', { id: 'beta', domains: 'beta.com acme.com' })).toMatchObject({ error: 'invalid_provider' });
     // Its own domains are no conflict, and one given up is free.
@@ -261,6 +262,31 @@ describe('signing in through a connection', () => {
     expect(methods.find((entry) => entry.method === 'acme')).toMatchObject({ connection: { name: 'Acme', secondFactor: 'none' } });
   });
 
+  it('EC28: an address the company gave to someone else doesn’t open the account of who had it and still works there', async () => {
+    const made = await withAcme();
+    const { claims } = await signIn(made, linus());
+    // Renamed at the company: the account knows, the user here keeps the old address.
+    expect((await signIn(made, linus({ email: 'linus.new@acme.com' }))).claims?.sub).toBe(claims!.sub);
+    const other = await signIn(made, linus({ sub: 'u-2' }));
+    expect(errorOf(other.location)).toBe('email_taken');
+    expect(other.session).toBeUndefined();
+    expect((await signIn(made, linus({ email: 'linus.new@acme.com' }))).claims?.sub).toBe(claims!.sub);
+  });
+
+  it('EC29: finds the user of an international domain however it is spelled', async () => {
+    expect(addressForms('A@MÜNCHEN.example')).toEqual(['a@münchen.example', 'a@xn--mnchen-3ya.example']);
+    expect(addressForms('a@xn--mnchen-3ya.example')).toEqual(['a@xn--mnchen-3ya.example', 'a@münchen.example']);
+    expect(addressForms('A@acme.com')).toEqual(['a@acme.com']);
+    const made = await withAcme({ domains: 'münchen.example' });
+    for (const [sub, stored, told] of [['p', 'p@xn--mnchen-3ya.example', 'p@münchen.example'], ['u', 'u@münchen.example', 'u@xn--mnchen-3ya.example']] as const) {
+      await signUpVerified(made.app, made.hook, stored);
+      const user = await made.users.findByEmail(stored);
+      expect((await signIn(made, linus({ sub, email: told }))).claims?.sub, stored).toBe(user!.id);
+      // Made anew at the company, spelled the other way: still the same address.
+      expect((await signIn(made, linus({ sub: `${sub}-2`, email: stored }))).claims?.sub, stored).toBe(user!.id);
+    }
+  });
+
   it('EC14: refuses an existing user whose address is not confirmed, and changes nothing about them', async () => {
     const made = await withAcme();
     await post(made.app, '/auth/password/signup', { email: 'linus@acme.com', password: PASSWORD, name: 'Not Linus', redirectTo: REDIRECT_TO });
@@ -278,6 +304,9 @@ describe('signing in through a connection', () => {
     expect(await made.users.findByEmail('linus@acme.com')).toBeNull();
     await signUpVerified(made.app, made.hook, 'grace@acme.com');
     expect((await signIn(made, linus({ email: 'grace@acme.com', sub: 'g-1' }))).claims).toMatchObject({ email: 'grace@acme.com' });
+    // Off, it is still a way in: the only method that is on can be set.
+    expect((await made.call('settings/set', { methods: { acme: ON } })).error).toBeUndefined();
+    expect((await made.call('settings/method', { method: 'acme', setting: ON })).error).toBeUndefined();
     await made.call('providers/update', { id: 'acme', signUp: true });
     expect((await signIn(made, linus())).claims).toMatchObject({ email: 'linus@acme.com' });
   });

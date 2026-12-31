@@ -332,7 +332,7 @@ if (Madauth.sso.available) {
 
 - `available` is true once `initialize` is done and the server has a connection that is on. Without one, show your screen as it is.
 - `signIn({ email })` looks for the connection of the address's domain. The answer says nothing about whether the address has an account. With a connection the browser goes to the company and comes back to this page, like any redirect: the user arrives through `onAuthStateChanged`, a failure from `initialize`, a second step in `Madauth.authenticator.pendingStep`.
-- Its own failures are `sso_domain_mismatch` (the company's account has an address outside its domains), `sso_account_unconfirmed` (an account with the address was never confirmed) and `sso_sign_up_disabled` (only existing users sign in with it), next to `email_unverified`, `signup_rejected`, `cancelled` and the others of a provider.
+- Its own failures are `sso_domain_mismatch` (the company's account has an address outside its domains), `sso_account_unconfirmed` (an account with the address was never confirmed) and `sso_sign_up_disabled` (only existing users sign in with it), and `email_taken` (the user who has the address here has another one at the company by now), next to `email_unverified`, `signup_rejected`, `cancelled` and the others of a provider.
 - Keep a way to the other methods without the address, so an admin gets in while the company's sign-in is down.
 - `/auth/config` doesn't list the connections, and `Madauth.provider(id)` has no button for one. In `Madauth.methods.list()`, a user's connection has `connection: { name, secondFactor }`.
 

@@ -221,8 +221,6 @@ export interface MethodConfig {
   github?: object;
   /** The ids of the OpenID Connect providers and Microsoft's, when they are in the store. */
   oidc?: ReadonlySet<string>;
-  /** Those of them that sign in only existing users: enterprise connections with `signUp: false`. */
-  existingUsersOnly?: ReadonlySet<string>;
   password?: object;
   /** The webhook sends the e-mails that confirm an address, so people can sign up. */
   emailVerification?: boolean;
@@ -250,7 +248,6 @@ export function isConfigured(config: MethodConfig, method: string): boolean {
  * Without it, an app or a passkey that existing users set up is no way in for anyone new.
  */
 export function canSignUp(config: MethodConfig, method: string): boolean {
-  if (config.existingUsersOnly?.has(method)) return false;
   return method === 'authenticator' || method === 'passkey' ? !!config.emailVerification : isConfigured(config, method);
 }
 

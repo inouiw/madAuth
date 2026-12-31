@@ -32,12 +32,12 @@ Code: `addressDisowned` and `connectionIssuerProblem` in [`enterprise.ts`](../pa
 
 ## Existing users, new users
 
-- **An existing user with a confirmed address** signs in to their account, and the connection joins their methods (`user.method_added`). Unlike with other providers, no sign-in with an earlier method is needed first: the admin's choice of the domains stands for it. A user has one account of a connection: when the company makes theirs anew, the new one takes the old one's place. An address the company gives to a new employee therefore opens the former one's account; delete users who left.
+- **An existing user with a confirmed address** (whether its domain is spelled in Unicode or in Punycode) signs in to their account, and the connection joins their methods (`user.method_added`). Unlike with other providers, no sign-in with an earlier method is needed first: the admin's choice of the domains stands for it. A user has one account of a connection: when the company makes theirs anew, the new one takes the old one's place. An address the company gives to a new employee therefore opens the former one's account; delete users who left. When the former one still works there under another address, and has signed in with it since, the new one is refused (`email_taken`) until the renamed user [changes their address](sign-in-methods.md#changing-the-address) in your app as well. Before that sign-in madAuth can't know of the new address.
 - **An existing user whose address was never confirmed** is refused (`sso_account_unconfirmed`), and nothing about them changes: someone else may have signed up with the address and know the password. **So anyone can hold up a colleague's first company sign-in** by signing up with their address and not confirming it. The owner of the address ends that by confirming it (the e-mail, or a password reset), an admin by deleting the user. The same applies after an admin [reset the user's sign-in](server.md#resetting-a-users-sign-in), which makes the address unconfirmed.
 - **A new address** gets an account at the first sign-in, confirmed, after your sign-up check (`user.signing_up`). With `signUp: false` it is refused (`sso_sign_up_disabled`).
 - **Never by hand.** The connection can't be added to a signed-in user with `link=1`: it would tie an account to a user with another address.
 
-Code: `resolveConnectionUser` in [`routes/enterprise.ts`](../packages/server/src/routes/enterprise.ts).
+Code: `resolveConnectionUser` and `joinUser` in [`routes/enterprise.ts`](../packages/server/src/routes/enterprise.ts), `addressForms` in [`enterprise.ts`](../packages/server/src/enterprise.ts).
 
 ## Other methods, second factor, sessions
 

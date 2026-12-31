@@ -283,7 +283,6 @@ export function createApp(config: MadauthConfig): Hono {
       google: providerOf({ providers: stored }, 'google'),
       github: providerOf({ providers: stored }, 'github'),
       oidc: new Set(stored.filter((provider) => isProviderMethodKind(provider.kind)).map((provider) => provider.id)),
-      existingUsersOnly: new Set(stored.filter((provider) => provider.signUp === false).map((provider) => provider.id)),
     };
     return {
       settings: settings.methodsFrom(methodsValue, initialMethods(has)),

@@ -4,7 +4,7 @@
 import type { Context, Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppContext } from '../app.js';
-import { connectionFor, inDomains, type Connection } from '../enterprise.js';
+import { addressForms, connectionFor, inDomains, isConnection, type Connection } from '../enterprise.js';
 import { isValidEmail, normalizeEmail } from '../password.js';
 import { parseLoginUrl } from '../settings.js';
 import { readToken, signToken } from '../tokens.js';
@@ -64,7 +64,7 @@ export async function startLinkTarget(c: Context, ctx: AppContext): Promise<URL 
 
 export type ConnectionSignIn =
   | { ok: true; user: StoredUser }
-  | { ok: false; error: 'sso_domain_mismatch' | 'sso_account_unconfirmed' | 'sso_sign_up_disabled' | 'signup_rejected' | 'temporarily_unavailable' | 'email_unverified' };
+  | { ok: false; error: 'sso_domain_mismatch' | 'sso_account_unconfirmed' | 'sso_sign_up_disabled' | 'email_taken' | 'signup_rejected' | 'temporarily_unavailable' | 'email_unverified' };
 
 /**
  * The user behind an address the connection's identity provider vouches for (`profile`). Whoever registered the
@@ -97,7 +97,7 @@ export async function resolveConnectionUser(ctx: AppContext, connection: Connect
 
   // Twice at most: a user created between the lookup and the create is found the second time.
   for (const attempt of [1, 2]) {
-    const existing = await users.findByEmail(normalizeEmail(email));
+    const existing = await findByAddress(ctx, email);
     if (existing) return joinUser(ctx, connection, checked(existing), profile);
     if (!connection.signUp) return refused('sso_sign_up_disabled');
     if (attempt === 1) {
@@ -110,21 +110,33 @@ export async function resolveConnectionUser(ctx: AppContext, connection: Connect
   return refused('temporarily_unavailable');
 }
 
-/** Adds the connection's account to the existing user `found`, if they may sign in with it: `user.method_added`. */
+/** The user with the address, however its domain is spelled; the spelling given comes first. */
+async function findByAddress(ctx: AppContext, email: string): Promise<StoredUser | null> {
+  const found = await Promise.all(addressForms(email).map((form) => ctx.users.findByEmail(form)));
+  return found.find((user) => user !== null) ?? null;
+}
+
+/**
+ * Adds the connection's account to the existing user `found`, if they may sign in with it: `user.method_added`.
+ * Refused (`email_taken`) when the user's account of a connection has another address by now: the company renamed them
+ * and gave the address they still have here to someone else.
+ */
 async function joinUser(ctx: AppContext, connection: Connection, found: ConnectionSignIn, { key, email }: ProviderProfile): Promise<ConnectionSignIn> {
   if (!found.ok) return found;
   const { users } = ctx;
   const { user } = found;
   const before = await users.accounts(user.id);
+  // One account of a connection per user. An earlier one with the same address is of no use any more: the company's
+  // account was made anew (another `sub`), or the domain moved to this connection.
+  const connections = (await ctx.methods()).providers.filter(isConnection).map((provider) => provider.id);
+  const earlier = before.filter((account) => connections.includes(methodOf(account)));
+  if (earlier.some((account) => account.email && !addressForms(account.email).includes(normalizeEmail(email)))) return { ok: false, error: 'email_taken' };
   if (!(await users.linkAccount(user.id, { key, email, primary: false }))) {
     // Two sign-ins at once: the account is there now, this user's if both found the same.
     const linked = await users.findAccountByKey(key);
     return linked?.userId === user.id ? found : { ok: false, error: 'temporarily_unavailable' };
   }
-  // One account of a connection per user. An earlier one is of no use any more: the company's account was made anew
-  // (another `sub`), or the domain moved to this connection.
-  const connections = (await ctx.methods()).providers.filter((provider) => provider.domains !== undefined).map((provider) => provider.id);
-  await Promise.all(before.filter((account) => connections.includes(methodOf(account))).map((account) => users.deleteAccount(account.id)));
+  await Promise.all(earlier.map((account) => users.deleteAccount(account.id)));
   await ctx.emit('user.method_added', { user: toMadauthUser(user), method: connection.id, email });
   return found;
 }

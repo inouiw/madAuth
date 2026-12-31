@@ -2,7 +2,9 @@
 // A connection is a stored provider with `domains` (see providers.ts), today of the kind `oidc`; another protocol (SAML)
 // would be another kind with the same two fields, `domains` and `signUp`, and use this module as it is. See "Enterprise
 // connections" in docs/server.md and docs/enterprise-security.md.
+import { domainToUnicode } from 'node:url';
 import type { JWTPayload } from 'jose';
+import { normalizeEmail } from './password.js';
 import type { StoredProvider } from './providers.js';
 
 /** A provider that is a connection: it has the domains it is trusted for. */
@@ -32,6 +34,18 @@ export function normalizeDomain(value: string): string | null {
 export function emailDomain(email: string): string | null {
   const parts = email.trim().split('@');
   return parts.length === 2 && parts[0] ? normalizeDomain(parts[1]!) : null;
+}
+
+/**
+ * The forms a user's address may be stored in, all of them the same inbox: as it is spelled, and with its domain in
+ * Punycode and in Unicode. The identity provider may spell an international domain another way than the user did.
+ */
+export function addressForms(email: string): string[] {
+  const given = normalizeEmail(email);
+  const domain = emailDomain(given);
+  if (domain === null) return [given];
+  const local = given.slice(0, given.indexOf('@'));
+  return [...new Set([given, `${local}@${domain}`, `${local}@${domainToUnicode(domain)}`])];
 }
 
 /** Whether the address is in one of the domains, exactly: a subdomain counts only when it is registered itself. */
