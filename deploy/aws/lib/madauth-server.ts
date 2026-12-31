@@ -13,8 +13,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The events a receiver that sends the e-mails handles, e.g. the aws-ses-mailer of madAuth-webhooks. */
-export const EMAIL_EVENTS = ['email.send_verification', 'email.send_password_reset', 'email.send_already_registered', 'email.send_password_reset_no_password'] as const;
+/**
+ * The events a receiver that sends the e-mails handles, e.g. the aws-ses-mailer of madAuth-webhooks: those of
+ * e-mail & password sign-in, and changing the address (the link to the new one, the notice to the former one),
+ * which the aws-ses-mailer sends since December 2026 (madAuth 0.7.14).
+ */
+export const EMAIL_EVENTS = [
+  'email.send_verification',
+  'email.send_password_reset',
+  'email.send_already_registered',
+  'email.send_password_reset_no_password',
+  'email.send_email_change',
+  'email.send_email_changed',
+] as const;
 
 /**
  * {@link EMAIL_EVENTS} and the sign-in e-mail of the e-mail link (`email.send_signin_link`), so an admin can

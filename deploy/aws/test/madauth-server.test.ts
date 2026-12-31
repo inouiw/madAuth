@@ -206,3 +206,16 @@ test('the table deletes the items of expired sessions by their `ttl`', () => {
   const { template } = synth();
   template.hasResourceProperties('AWS::DynamoDB::Table', { TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true } });
 });
+
+test('the default events are the e-mails of e-mail & password sign-in and of changing the address', () => {
+  const { template } = synth();
+
+  assert.deepEqual(String(serverEnvironment(template).WEBHOOK_EVENTS).split(','), [
+    'email.send_verification',
+    'email.send_password_reset',
+    'email.send_already_registered',
+    'email.send_password_reset_no_password',
+    'email.send_email_change',
+    'email.send_email_changed',
+  ]);
+});
