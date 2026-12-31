@@ -57,6 +57,8 @@ export function impersonationRoutes(app: Hono, ctx: AppContext, ttlSeconds: numb
     const notified = await notify(target, { ...about, site: siteOf(ctx, c), locale: localeOf(data.locale) });
     if (notified === null) return unavailable(c);
     const user = await ctx.startImpersonation(c, signIn, target, expiresAt);
+    // In the log as well: a server without a receiver for user.impersonated must be able to tell who it was.
+    console.log(`[madauth] Impersonation: ${signIn.user.id} acts as ${target.id} until ${new Date(expiresAt).toISOString()} (session ${user.sessionId}).`);
     await ctx.emit('user.impersonated', { user: toMadauthUser(target), by: signIn.stored.emailNormalized, actorId: signIn.user.id, session: { id: user.sessionId }, ...about });
     return c.json({ user, notified });
   });

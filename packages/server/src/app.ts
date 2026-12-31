@@ -299,6 +299,8 @@ export function createApp(config: MadauthConfig): Hono {
     // Kept as long as the session can be renewed: an expiry time in the past means "renew before use".
     setCookie(c, EXPIRY_COOKIE, String(Math.floor(Date.now() / 1000) + ttlSeconds), { path: '/', domain: cookieDomain, secure, sameSite: 'Lax', maxAge: renewalTtlSeconds });
   };
+  // Without a Domain, so sibling hosts that get the session cookie through COOKIE_DOMAIN never get this one.
+  const setRenewalToken = (c: Context, token: string) => setCookie(c, RENEWAL_COOKIE, token, { path: '/auth', httpOnly: true, secure, sameSite: 'Lax', maxAge: renewalTtlSeconds });
   /**
    * Sets the cookies of a session: the session token for app backends, the renewal token for this server
    * only, and the expiry time for the web library.
@@ -311,14 +313,7 @@ export function createApp(config: MadauthConfig): Hono {
       signRenewal(keys, issuer, renewalTtlSeconds, user, amr, extra),
     ]);
     setSessionToken(c, sessionToken, sessionTtlSeconds);
-    // Without a Domain, so sibling hosts that get the session cookie through COOKIE_DOMAIN never get this one.
-    setCookie(c, RENEWAL_COOKIE, renewalToken, {
-      path: '/auth',
-      httpOnly: true,
-      secure,
-      sameSite: 'Lax',
-      maxAge: renewalTtlSeconds,
-    });
+    setRenewalToken(c, renewalToken);
   };
   const clearSession = (c: Context) => {
     deleteCookie(c, SESSION_COOKIE, { path: '/', domain: cookieDomain, secure });
@@ -422,22 +417,37 @@ export function createApp(config: MadauthConfig): Hono {
     sessionId: claims.sid,
   });
 
+  /**
+   * Renews the actor's own session during an impersonation, once half of its renewal time is over: with a short
+   * SESSION_RENEWAL_TTL, whoever acts would be signed out while they are active. False if it has ended.
+   */
+  const keepOwnSession = async (c: Context): Promise<boolean> => {
+    const own = await tokenClaims(c, RENEWAL_COOKIE, RENEWAL_TYP);
+    if (!own?.sid) return false;
+    if (Date.now() / 1000 - own.iat <= renewalTtlSeconds / 2) return true;
+    if (!(await sessions.renew(own.sid, own.sub, device(c)))) return false;
+    setRenewalToken(c, await signRenewal(keys, issuer, renewalTtlSeconds, userFromClaims(own), own.amr, { sv: own.sv, auth_time: own.auth_time, sid: own.sid }));
+    return true;
+  };
+
   /** The impersonation at this browser while it goes on, its session token renewed on the way like any other; null (and over for good) otherwise. */
   const currentImpersonation = async (c: Context): Promise<SignIn | null> => {
     const claims = await impersonationClaims(c);
     if (!claims) return null;
-    const stored = await impersonatedUser(c, claims);
-    if (!stored) {
+    const over = async () => {
       await endImpersonated(claims);
       clearImpersonation(c);
       return null;
-    }
+    };
+    const stored = await impersonatedUser(c, claims);
+    if (!stored || !(await keepOwnSession(c))) return over();
     const signIn = impersonatedSignIn(stored, claims, claims.exp);
     const token = await tokenClaims(c, SESSION_COOKIE, SESSION_TYP);
     // One that already lasts to the end needs no renewal, however old it is.
     const fresh = !!token && (token.exp >= claims.exp || Date.now() / 1000 - token.iat <= sessionTtlSeconds / 2);
     if (token?.sid !== claims.sid || !fresh || token.email !== signIn.user.email || !sameClaims(token.claims, signIn.user.claims)) {
-      await sessions.touch(claims.sid, claims.sub);
+      // Ended by the user since the check above: no new token.
+      if (!(await sessions.touch(claims.sid, claims.sub))) return over();
       await issueImpersonated(c, signIn.user, claims, claims.exp);
     }
     return signIn;

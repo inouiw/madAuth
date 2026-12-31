@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../index.js';
 import { Madauth } from '../madauth.js';
 import { Password } from '../providers/password.js';
-import { SERVER, ada, fakeServer, grace, resetAll, settle } from '../test-helpers.js';
+import { SERVER, ada, fakeServer, grace, resetAll, setExpiryCookie, settle } from '../test-helpers.js';
 
 beforeEach(() => {
   resetAll();
@@ -71,6 +71,44 @@ describe('Madauth.impersonation', () => {
     expect(Madauth.currentUser?.email).toBe(grace.email);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(Madauth.currentUser?.email).toBe(support.email);
+  });
+
+  it('WI9: asks again when the server is out of reach at the end', async () => {
+    const { server } = await signedInSupport();
+    vi.useFakeTimers();
+    server.impersonationEnds = Date.now() + 60_000;
+    await Madauth.impersonation.start({ email: grace.email! });
+    server.user = support;
+    server.down = true;
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(Madauth.currentUser?.email).toBe(grace.email);
+    server.down = false;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(Madauth.currentUser?.email).toBe(support.email);
+  });
+
+  it('WI10: sessionReady answers false when the session goes on as the own user', async () => {
+    const { server } = await signedInSupport();
+    await Madauth.impersonation.start({ email: grace.email! });
+    setExpiryCookie(Date.now() - 1000);
+    server.user = support;
+    expect(await Madauth.sessionReady()).toBe(false);
+    expect(Madauth.currentUser?.email).toBe(support.email);
+    expect(await Madauth.sessionReady()).toBe(true);
+  });
+
+  it('WI11: the other tabs ask for the session, too', async () => {
+    const { server } = await signedInSupport();
+    const otherTab = new BroadcastChannel('madauth-impersonation');
+    const told = vi.fn();
+    otherTab.onmessage = told;
+    await Madauth.impersonation.start({ email: grace.email! });
+    await expect.poll(() => told.mock.calls.length).toBe(1);
+    // The other tab ends it.
+    server.user = support;
+    otherTab.postMessage(null);
+    await expect.poll(() => Madauth.currentUser?.email).toBe(support.email);
+    otherTab.close();
   });
 });
 

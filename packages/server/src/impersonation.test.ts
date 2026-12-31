@@ -283,6 +283,48 @@ describe('the end of an impersonation', () => {
   });
 });
 
+describe('an impersonation and the own sessions', () => {
+  it("IM25: doesn't end one of the user's own sessions, however many they have", async () => {
+    const { at, store, hook } = await scene();
+    const user = (await store.findOne('user', { emailNormalized: TARGET })) as { id: string; sessionVersion: number };
+    const own = (await store.findMany('session', { userId: user.id })) as Record<string, unknown>[];
+    for (let i = own.length; i < 50; i++) await store.create('session', { ...own[0], id: `ses_${i}` } as never);
+    expect((await start(at)).status).toBe(200);
+    expect(await store.findMany('session', { userId: user.id })).toHaveLength(51);
+    expect(events(hook, 'user.session_ended')).toEqual([]);
+  });
+
+  it("IM26: keeps the actor's own session going, with a renewal time shorter than the impersonation", async () => {
+    const { at } = await scene({ sessionTtlSeconds: 300, renewalTtlSeconds: 900 });
+    await start(at);
+    for (let i = 0; i < 5; i++) {
+      advance(5 * MINUTE);
+      expect((await at.session())?.email).toBe(TARGET);
+    }
+    advance(6 * MINUTE);
+    expect((await at.session())?.email).toBe(ACTOR);
+  });
+
+  it('IM27: gives no new token to one the user ends during the check', async () => {
+    const { at, store } = await scene({ sessionTtlSeconds: 300 });
+    const { user } = (await (await start(at)).json()) as { user: { sessionId: string } };
+    advance(3 * MINUTE);
+    const update = store.update.bind(store);
+    vi.spyOn(store, 'update').mockImplementation(async (model, where, patch) => {
+      if (model === 'session' && where.id === user.sessionId) await store.delete('session', { id: user.sessionId });
+      return update(model, where, patch);
+    });
+    expect((await at.session())?.email).toBe(ACTOR);
+  });
+
+  it('IM28: the log names who acts', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { at, actor } = await scene();
+    const { user } = (await (await start(at)).json()) as { user: { id: string } };
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`${actor.id} acts as ${user.id}`));
+  });
+});
+
 describe('what an impersonated session can not do', () => {
   /**
    * Every route an impersonated session may use, each for a reason: it only reads, ends the session, or does not look

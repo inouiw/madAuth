@@ -967,7 +967,7 @@ Put `<madauth-impersonation-banner></madauth-impersonation-banner>` at the top o
 
 **Starting** takes a sign-in within the last two minutes (`401 reauth_required`), like other sensitive actions. The user's own sign-in is not asked for, so their second factor is bypassed: who holds the role can read everything the user can. Give it to few people, and require a second factor of them.
 
-**The user is told by e-mail** each time, when `WEBHOOK_EVENTS` includes `email.send_impersonated`. It is sent first, and if your receiver can't take it, the impersonation doesn't start. The reason is optional, at most 200 characters, and stands in the e-mail: write it for the user. The e-mail doesn't say who acts. Without the type, the user isn't told: the answer has `notified: false`, and the server logs a warning. The webhook `user.impersonated` tells your backend who acted as whom, why and when.
+**The user is told by e-mail** each time, when `WEBHOOK_EVENTS` includes `email.send_impersonated`. It is sent first, and if your receiver can't take it, the impersonation doesn't start. The reason is optional, at most 200 characters, and stands in the e-mail: write it for the user. The e-mail doesn't say who acts. Without the type, the user isn't told: the answer has `notified: false`, and the server logs a warning. The webhook `user.impersonated` tells your backend who acted as whom, why and when; the server's log has both user ids too.
 
 **In the session**, `sub`, `email` and `claims` are the user's, `act` names the person who acts, and `amr` is `["impersonation"]`, without `auth_time`. A backend that requires `otp` or `passkey` for an action refuses it therefore. Other backends give the person all the rights the user has in your app: check [`user.actor`](#verifying-the-session-in-your-backend) where that is too much.
 
@@ -980,6 +980,8 @@ Put `<madauth-impersonation-banner></madauth-impersonation-banner>` at the top o
 - when the user ends it in their list of sessions, where it stands as a support access, resets their password, or gets one of the roles above;
 - with `Madauth.signOut()`, which ends the person's own session too: nobody stays signed in.
 
+A page that holds data of the user must not save it once the impersonation is over: `Madauth.sessionReady()` answers `false` when it finds that out, so check its answer before you send a request. The app's other tabs follow when an impersonation starts or ends.
+
 In all cases but the last, the browser is back in the person's own session at the next check (`GET /auth/session`), if that is still there. Their renewal token stays at the browser all the time; the cookie `madauth_impersonation` (HttpOnly, path `/auth`) says next to it whom they act as. As with [every ended session](#seeing-and-ending-sessions), a backend that checks the token offline accepts one already issued until it expires: after `SESSION_TTL`, and never later than the impersonation's end.
 
 ### Seeing and ending sessions
@@ -991,7 +993,7 @@ Each session has a record in the store, made at the sign-in: its id (`ses_…`, 
 
 Ending all of them raises the user's session version as well, so more ends at once: every session the madAuth server checks (`GET /auth/session`), with or without a record (also one from before madAuth 0.7.5), every sign-in that waits for its second step, and the refresh tokens of the applications that sign in with madAuth as their [OpenID Connect provider](#openid-connect-provider) (their access tokens work until they expire, 15 minutes). API keys stay. Your backends accept a session token until it expires (`SESSION_TTL`), as after a password reset, unless they keep a list of ended sessions.
 
-**At most 50 sessions per user.** A new session beyond them ends the one with the oldest activity (`user.session_ended` with `reason: limit`), so a client that signs in again and again without keeping its cookies doesn't pile up sessions. The limit is fixed.
+**At most 50 sessions per user.** A new session beyond them ends the one with the oldest activity (`user.session_ended` with `reason: limit`; [impersonations](#impersonation) don't count), so a client that signs in again and again without keeping its cookies doesn't pile up sessions. The limit is fixed.
 
 **An ended session stops at its next renewal**, so within `SESSION_TTL` (8 hours) at the latest: its record is gone, so the renewal fails, the cookies are cleared, and the web library sees nobody signed in. Until then its session token is valid, and your backends, which check it without asking madAuth, accept it; madAuth itself refuses it every change that takes a recent sign-in at once (`401 reauth_required`). A backend that needs it to stop sooner keeps its own list of ended sessions: the [`user.session_ended`](#webhooks) webhook names each ended session (`session.id`, the `sessionId` of the [verified user](#verifying-the-session-in-your-backend)), with `by` when an admin ended it, and the backend refuses those until `SESSION_TTL` after the event. This is madAuth's counterpart of OpenID Connect's back-channel logout.
 

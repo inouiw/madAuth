@@ -27,19 +27,21 @@ export interface ImpersonationApi {
   end(): Promise<Result<{ user: MadauthUser }>>;
 }
 
-export function createImpersonationApi(core: Core, signedOut: () => void): ImpersonationApi {
+export function createImpersonationApi(core: Core, on: { signedOut(): void; /** The browser's session changed, for the other tabs too. */ changed(): void }): ImpersonationApi {
   const call = serverCalls(core);
   return {
     async start(options) {
       const result = await call<{ user: MadauthUser; notified: boolean }>('/auth/impersonation/start', { body: { ...options, locale: core.locale() }, session: true });
       if (!result.isSuccess) return result;
       core.signedIn(result.user);
+      on.changed();
       return ok({ user: result.user, notified: result.notified });
     },
     async end() {
       const result = await call<{ user: MadauthUser }>('/auth/impersonation/end', { session: true });
       if (result.isSuccess) core.signedIn(result.user);
-      else if (result.error.code === 'no_session') signedOut();
+      else if (result.error.code === 'no_session') on.signedOut();
+      if (result.isSuccess || result.error.code === 'no_session') on.changed();
       return result.isSuccess ? ok({ user: result.user }) : result;
     },
   };
