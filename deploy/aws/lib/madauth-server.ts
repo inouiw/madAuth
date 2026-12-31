@@ -13,8 +13,20 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The events a receiver that sends the e-mails handles, e.g. the aws-ses-mailer of madAuth-webhooks. */
-export const EMAIL_EVENTS = ['email.send_verification', 'email.send_password_reset', 'email.send_already_registered', 'email.send_password_reset_no_password'] as const;
+/**
+ * The events a receiver that sends the e-mails handles, e.g. the aws-ses-mailer of madAuth-webhooks: those of
+ * e-mail & password sign-in, and changing the address (the link to the new one, the notice to the former one),
+ * which the aws-ses-mailer sends since December 2026 (madAuth 0.7.14). An installed server older than 0.7.14,
+ * which would refuse to start on them, doesn't get those two.
+ */
+export const EMAIL_EVENTS = [
+  'email.send_verification',
+  'email.send_password_reset',
+  'email.send_already_registered',
+  'email.send_password_reset_no_password',
+  'email.send_email_change',
+  'email.send_email_changed',
+] as const;
 
 /**
  * {@link EMAIL_EVENTS} and the sign-in e-mail of the e-mail link (`email.send_signin_link`), so an admin can
@@ -145,7 +157,7 @@ export class MadAuthServer extends Construct {
       ALLOWED_ORIGINS: allowedOrigins.join(','),
       DATABASE_URL: `dynamodb:${this.table.tableName}`,
       MADAUTH_SECRETS_PATH: secretsPath,
-      ...(props.webhook ? { WEBHOOK_URL: props.webhook.url, WEBHOOK_EVENTS: (props.webhook.events ?? EMAIL_EVENTS).join(',') } : {}),
+      ...(props.webhook ? { WEBHOOK_URL: props.webhook.url, WEBHOOK_EVENTS: (props.webhook.events ?? EMAIL_EVENTS).filter((type) => !installed || changesEmails(installed) || !EMAIL_CHANGE_EVENTS.includes(type)).join(',') } : {}),
       ...(awsIamReceiver ? { WEBHOOK_AUTH: 'aws-iam' } : {}),
       ...props.environment,
     };
@@ -331,6 +343,17 @@ const WEBHOOK_KEY_FROM = '0.7.5';
 /** Whether a version of @madauth/server is {@link WEBHOOK_KEY_FROM} or newer: one that signs with the webhook key. */
 export function signsWebhooksWithKey(version: string): boolean {
   return atLeast(version, WEBHOOK_KEY_FROM);
+}
+
+/** The first version of @madauth/server that changes addresses; an older one refuses to start on its types. */
+const EMAIL_CHANGE_FROM = '0.7.14';
+
+/** The types of changing the address, which a server before {@link EMAIL_CHANGE_FROM} doesn't know. */
+const EMAIL_CHANGE_EVENTS: readonly string[] = ['email.send_email_change', 'email.send_email_changed'];
+
+/** Whether a version of @madauth/server is {@link EMAIL_CHANGE_FROM} or newer: one that changes addresses. */
+export function changesEmails(version: string): boolean {
+  return atLeast(version, EMAIL_CHANGE_FROM);
 }
 
 /** Whether `version` (`major.minor.patch`, maybe `-beta.n`) is `from` (a release) or newer. */
