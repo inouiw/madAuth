@@ -18,6 +18,11 @@ variable "name" {
     condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.name))
     error_message = "6 to 30 lower-case letters, digits and hyphens, starting with a letter: the name of a service account allows no more."
   }
+
+  validation {
+    condition     = length("${var.project_id}:${var.region}:${var.name}") <= 71
+    error_message = "The database's connection name, <project_id>:<region>:<name>, may have 71 characters at most: Cloud Run's socket path allows no more. Choose a shorter name."
+  }
 }
 
 variable "image" {
@@ -69,7 +74,7 @@ variable "environment" {
   default     = {}
 
   validation {
-    condition     = length(setintersection(keys(var.environment), ["MADAUTH_SIGNING_KEY", "PGPASSWORD", "WEBHOOK_SECRET", "WEBHOOK_PREVIOUS_SECRET", "VAULT_TOKEN"])) == 0
+    condition     = length(setintersection(keys(var.environment), ["MADAUTH_SIGNING_KEY", "PGPASSWORD", "WEBHOOK_SECRET", "WEBHOOK_PREVIOUS_SECRET", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_SECRET", "VAULT_TOKEN"])) == 0
     error_message = "A secret belongs into Secret Manager, not here: use secret_environment."
   }
 }
@@ -113,7 +118,7 @@ variable "database_password_version" {
 }
 
 variable "deletion_protection" {
-  description = "Refuse to delete the deployment with Terraform, and the database in the console, too. Set it to false and apply before you tear the deployment down."
+  description = "Refuse to delete the database, with Terraform and in the console. Set it to false and apply before you tear the deployment down."
   type        = bool
   default     = true
 }

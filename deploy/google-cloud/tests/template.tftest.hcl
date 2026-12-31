@@ -42,8 +42,12 @@ run "defaults" {
     error_message = "The database password must not reach the state."
   }
   assert {
-    condition     = google_sql_database_instance.madauth.deletion_protection && google_sql_database_instance.madauth.settings[0].deletion_protection_enabled && google_cloud_run_v2_service.madauth.deletion_protection
-    error_message = "The database is protected from deletion, and the service, which terraform destroy deletes first."
+    condition     = google_sql_database_instance.madauth.deletion_protection && google_sql_database_instance.madauth.settings[0].deletion_protection_enabled && google_sql_database.madauth.deletion_policy == "PREVENT" && google_sql_user.madauth.deletion_policy == "PREVENT"
+    error_message = "The database is protected from deletion, with its user."
+  }
+  assert {
+    condition     = !google_cloud_run_v2_service.madauth.deletion_protection
+    error_message = "A service whose first start failed must be replaceable by the next apply."
   }
   assert {
     condition     = google_sql_database_instance.madauth.settings[0].connector_enforcement == "REQUIRED" && length(google_sql_database_instance.madauth.settings[0].ip_configuration[0].authorized_networks) == 0
@@ -83,6 +87,25 @@ run "refuses_a_secret_in_environment" {
     environment = { WEBHOOK_SECRET = "whsec_x" }
   }
   expect_failures = [var.environment]
+}
+
+run "without_deletion_protection" {
+  variables {
+    deletion_protection = false
+  }
+  assert {
+    condition     = !google_sql_database_instance.madauth.deletion_protection && google_sql_database.madauth.deletion_policy == "ABANDON" && google_sql_user.madauth.deletion_policy == "ABANDON"
+    error_message = "The database and its user go with the instance, not on their own."
+  }
+}
+
+run "refuses_a_connection_name_too_long_for_the_socket" {
+  command = plan
+  variables {
+    project_id = "a-project-id-of-28-character"
+    name       = "a-name-of-thirty-characters-xx"
+  }
+  expect_failures = [var.name]
 }
 
 run "refuses_an_unpinned_image" {

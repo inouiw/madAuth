@@ -74,7 +74,7 @@ Set your values in `terraform.tfvars`:
 | `image` | required | The server's image with a pinned version, `ghcr.io/inouiw/madauth-server:<version>` of the newest [release](https://github.com/inouiw/madAuth/releases) |
 | `issuer` | required | Your app's origin (`MADAUTH_ISSUER`), e.g. `https://example.com` |
 | `region` | `europe-west1` | Of everything. Later it can't be changed without a new database. |
-| `name` | `madauth` | Of the service, the instance and the service account |
+| `name` | `madauth` | Of the service, the instance and the service account: 6 to 30 characters, and at most 71 together with the project's ID and the region |
 | `allowed_origins` | the issuer | A list, e.g. `["https://example.com", "https://admin.example.com"]` |
 | `webhook_url`, `webhook_events` | none; e-mail & password's e-mails | The [webhook receiver](#a-webhook-receiver-on-cloud-run) and what it handles |
 | `environment` | `{}` | More settings of the server, each under its own name, see [all settings](../../docs/server.md#configuration). `INITIAL_ADMIN_EMAIL` makes you the first admin. |
@@ -85,7 +85,7 @@ Set your values in `terraform.tfvars`:
 | `database_password_version` | `1` | Raise it for a new database password |
 | `min_instances`, `max_instances` | `0`, `2` | Each instance opens up to 10 database connections: `db-f1-micro` allows 25 in all, `db-g1-small` 50. |
 | `ingress` | `all` | `internal-and-cloud-load-balancing` behind a load balancer |
-| `deletion_protection` | `true` | Against `terraform destroy`, and of the database in the console, too |
+| `deletion_protection` | `true` | Of the database, against Terraform and in the console |
 
 Then deploy. Creating the database takes about ten minutes.
 
@@ -97,7 +97,7 @@ terraform init
 terraform apply
 ```
 
-If the service fails with *Permission denied on secret*, the new role hasn't reached every part of Google Cloud yet: run `terraform apply` again after a minute.
+If the service fails with *Permission denied*, a new role hasn't reached every part of Google Cloud yet: run `terraform apply` again after a minute, which replaces the failed service.
 
 The output `url` is the server's own address. Check it:
 
@@ -111,7 +111,7 @@ curl "$(terraform output -raw url)/health"
 
 madAuth's cookies must be first-party, so browsers must reach the server on your app's origin, or at least on [the same site](../../docs/server.md#how-it-works). The `run.app` address alone doesn't do: every `run.app` host is a site of its own. Choose one:
 
-- **Your own reverse proxy** (nginx, Caddy, Cloudflare, your framework's server) in front of your app: forward `/auth/*` and `/.well-known/*` to the output `url`. Send the `run.app` host as the `Host` header, or Cloud Run answers 404, and pass the `Origin` and `Cookie` headers through. No further cost.
+- **Your own reverse proxy** (nginx, Caddy, Cloudflare, your framework's server) in front of your app: forward `/auth/*` and `/.well-known/*` to the output `url`. Send the `run.app` host as the `Host` header, or Cloud Run answers 404, and pass the `Origin` and `Cookie` headers through. For the [list of sessions](../../docs/server.md#seeing-and-ending-sessions), pass the browser's address in a header of its own, which the proxy always sets (nginx: `proxy_set_header X-Client-IP $remote_addr;`), and set `CLIENT_IP_HEADER = "x-client-ip"` under `environment`; otherwise the list shows the proxy's address. No further cost.
 - **A global external Application Load Balancer**, when your app is behind one already, or for Cloud Armor's [rate limits per IP address](https://cloud.google.com/armor/docs/rate-limiting-overview). A new one costs about $18 a month. Add madAuth as a backend:
 
   ```bash
@@ -126,8 +126,8 @@ madAuth's cookies must be first-party, so browsers must reach the server on your
   gcloud compute backend-services add-backend madauth --global --network-endpoint-group madauth --network-endpoint-group-region europe-west1
   ```
 
-  Then route the paths `/auth/*` and `/.well-known/*` of your host to the backend `madauth` in the load balancer's URL map. In `terraform.tfvars`, set `ingress = "internal-and-cloud-load-balancing"`, so that nobody goes around it, and `CLIENT_IP_HEADER = "x-client-ip"` under `environment`, so that the [list of sessions](../../docs/server.md#seeing-and-ending-sessions) shows the browsers' addresses and not the load balancer's.
-- **A subdomain of your app's domain** with a [Cloud Run domain mapping](https://cloud.google.com/run/docs/mapping-custom-domains), e.g. `auth.example.com` for an app on `app.example.com`. No further cost, but Google calls it a preview that isn't ready for production, and it exists only in some regions (`europe-west1` is one, `europe-west3` isn't). Set `issuer = "https://auth.example.com"` and `allowed_origins = ["https://app.example.com"]`, verify the domain, and map it; the command prints the DNS records to add:
+  Then route the paths `/auth/*` and `/.well-known/*` of your host to the backend `madauth` in the load balancer's URL map. In `terraform.tfvars`, set `ingress = "internal-and-cloud-load-balancing"`, so that nobody goes around it, and `CLIENT_IP_HEADER = "x-client-ip"` under `environment`, so that the list of sessions shows the browsers' addresses and not the load balancer's.
+- **A subdomain of your app's domain** with a [Cloud Run domain mapping](https://cloud.google.com/run/docs/mapping-custom-domains), e.g. `auth.example.com` for an app on `app.example.com`. No further cost, but Google calls it a preview that isn't ready for production, and it exists only in some regions (`europe-west1` is one, `europe-west3` isn't). Set `issuer = "https://auth.example.com"` and `allowed_origins = ["https://app.example.com"]`, and, for your app's backend to receive the session cookie, `COOKIE_DOMAIN = ".example.com"` under `environment` (every subdomain then receives it). Verify the domain, and map it; the command prints the DNS records to add:
 
   ```bash
   gcloud domains verify example.com
@@ -280,7 +280,7 @@ A budget with an alert (**Billing → Budgets & alerts**) tells you when it gets
 
 **This deletes all users.** A last backup of the database stays for 30 days, but only as long as the project exists, and only the signing key makes the encrypted parts of it readable.
 
-1. While the protection is on, `terraform destroy` stops without deleting anything. Take it off with `deletion_protection = false` in `terraform.tfvars`, and apply:
+1. While the protection is on, `terraform destroy` keeps the database and its password, but not the service, which the next `terraform apply` brings back. Take the protection off with `deletion_protection = false` in `terraform.tfvars`, and apply:
 
    ```bash
    terraform apply

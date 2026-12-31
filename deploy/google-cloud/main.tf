@@ -6,6 +6,8 @@ locals {
   # Where Cloud Run puts the socket of its connection to the database.
   socket_dir = "/cloudsql"
 
+  data_deletion_policy = var.deletion_protection ? "PREVENT" : "ABANDON"
+
   webhook = var.webhook_url == "" ? {} : {
     WEBHOOK_URL    = var.webhook_url
     WEBHOOK_EVENTS = join(",", var.webhook_events)
@@ -44,6 +46,8 @@ resource "google_service_account" "madauth" {
   display_name = "madAuth server (${var.name})"
 }
 
+# The roles don't refer to the database instance, so they are granted while it is created, minutes before the service
+# starts: a new role takes a while to reach every part of Google Cloud.
 resource "google_project_iam_member" "database_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
@@ -51,7 +55,7 @@ resource "google_project_iam_member" "database_client" {
 
   condition {
     title      = "Only the database ${var.name}"
-    expression = "resource.name == 'projects/${var.project_id}/instances/${google_sql_database_instance.madauth.name}' && resource.service == 'sqladmin.googleapis.com'"
+    expression = "resource.name == 'projects/${var.project_id}/instances/${var.name}' && resource.service == 'sqladmin.googleapis.com'"
   }
 }
 
@@ -112,12 +116,13 @@ resource "google_sql_database_instance" "madauth" {
   }
 }
 
-# ABANDON, here and for the user: both go with the instance, never on their own. Deleting the database would drop every
-# user, and Postgres refuses to drop a role that owns tables.
+# Never deleted on their own, but with the instance: deleting the database would drop every user, and Postgres refuses to
+# drop a role that owns tables. While the protection is on, PREVENT stops a terraform destroy here, so that what the two
+# need (the instance, the stored password) stays, and the next apply brings the rest back.
 resource "google_sql_database" "madauth" {
   name            = "madauth"
   instance        = google_sql_database_instance.madauth.name
-  deletion_policy = "ABANDON"
+  deletion_policy = local.data_deletion_policy
 }
 
 resource "google_sql_user" "madauth" {
@@ -125,7 +130,7 @@ resource "google_sql_user" "madauth" {
   instance            = google_sql_database_instance.madauth.name
   password_wo         = ephemeral.google_secret_manager_secret_version.database_password.secret_data
   password_wo_version = var.database_password_version
-  deletion_policy     = "ABANDON"
+  deletion_policy     = local.data_deletion_policy
 }
 
 # --- The database password: random, only in Secret Manager. Ephemeral values and write-only arguments (*_wo) never
@@ -175,8 +180,8 @@ resource "google_cloud_run_v2_service" "madauth" {
   # Browsers call it, so there is no IAM check; madAuth checks the Origin of every request (ALLOWED_ORIGINS). Unlike a
   # role for allUsers, this also works where the organization only allows members of its own domain.
   invoker_iam_disabled = true
-  # It holds no data, but it depends on everything else here: while it refuses, terraform destroy deletes nothing.
-  deletion_protection = var.deletion_protection
+  # It holds no data. Protected, a service whose first start failed could not be replaced by the next apply.
+  deletion_protection = false
 
   scaling {
     min_instance_count = var.min_instances

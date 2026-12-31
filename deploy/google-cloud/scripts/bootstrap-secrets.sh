@@ -13,7 +13,7 @@ region="${2:-europe-west1}"
 name="${3:-madauth}"
 secret="$name-signing-key"
 
-echo "Turning on the APIs in $project…"
+echo "Turning on the APIs in ${project}…"
 gcloud services enable --project "$project" \
   cloudresourcemanager.googleapis.com iam.googleapis.com run.googleapis.com \
   secretmanager.googleapis.com sqladmin.googleapis.com
