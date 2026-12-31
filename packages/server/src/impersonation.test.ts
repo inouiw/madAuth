@@ -214,21 +214,20 @@ describe('the end of an impersonation', () => {
     expect(back).not.toHaveProperty('actor');
   });
 
-  it("IM12: it ends when the actor loses the role or their own session, and when the user becomes an admin, resets or ends it", async () => {
-    const ways: [string, (s: Awaited<ReturnType<typeof scene>>, sid: string, userId: string) => Promise<unknown>, string | null][] = [
+  type Scene = Awaited<ReturnType<typeof scene>>;
+  // A test each: a scene hashes several passwords, which takes seconds on a slow machine.
+  it.each<[string, (s: Scene, userId: string) => Promise<unknown>, string | null]>([
       ['the role goes', ({ store }) => setClaims(store, ACTOR, {}), ACTOR],
       ['the own session ends', ({ store, actor }) => store.delete('session', { id: actor.sessionId }), null],
       ['the user becomes an admin', ({ store }) => setClaims(store, TARGET, { roles: ['admin'] }), ACTOR],
-      ['a password reset', ({ store }, _sid, id) => store.update('user', { id }, { sessionVersion: 7 }), ACTOR],
-      ['the user is gone', ({ store }, _sid, id) => store.delete('user', { id }), ACTOR],
-    ];
-    for (const [way, act, next] of ways) {
-      const s = await scene();
-      const { user } = (await (await start(s.at)).json()) as { user: { id: string; sessionId: string } };
-      await act(s, user.sessionId, user.id);
-      expect((await s.at.session())?.email ?? null, way).toBe(next);
-      expect(s.at.cookie('madauth_impersonation'), way).toBeUndefined();
-    }
+      ['the password is reset', ({ store }, id) => store.update('user', { id }, { sessionVersion: 7 }), ACTOR],
+      ['the user is gone', ({ store }, id) => store.delete('user', { id }), ACTOR],
+  ])('IM12: it ends when %s', async (_way, act, next) => {
+    const s = await scene();
+    const { user } = (await (await start(s.at)).json()) as { user: { id: string } };
+    await act(s, user.id);
+    expect((await s.at.session())?.email ?? null).toBe(next);
+    expect(s.at.cookie('madauth_impersonation')).toBeUndefined();
   });
 
   it('IM13: the user sees the impersonation among their sessions, without the device of whoever acts, and ends it', async () => {
