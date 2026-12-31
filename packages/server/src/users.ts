@@ -105,6 +105,12 @@ export interface StoredAccount {
   createdAt: number;
 }
 
+/** The `userId` of the records that note an e-mail to an address without an account: no user has this id. */
+const NO_USER = 'no-account';
+
+/** The id of the record that notes an e-mail to an address without an account: a hash, so the address itself is not kept. */
+const noAccountMailId = (emailNormalized: string): string => hashLinkToken(`no-account:${emailNormalized}`);
+
 interface StoredVerification {
   id: string;
   userId: string;
@@ -120,8 +126,10 @@ interface StoredVerification {
  * What a link and code are for: confirming an address, resetting the password, signing in (the e-mail link),
  * changing the address (the link and code go to the new one), or an SMS code (no link is sent for it).
  * `passkey` notes an answer of a passkey that was accepted, so it counts once (see {@link Users.useCeremony}).
+ * `hint` notes that an address without an account was told so, so it is told once a minute at most (see
+ * {@link Users.claimNoAccountMail}); it has no user, link or code.
  */
-export type VerificationPurpose = 'verify' | 'reset' | 'signin' | 'change' | 'sms' | 'passkey';
+export type VerificationPurpose = 'verify' | 'reset' | 'signin' | 'change' | 'sms' | 'passkey' | 'hint';
 
 /** The methods an unconfirmed sign-up can set an account for before the address is proven, see {@link Users.dropUnprovenAccounts}. */
 export type UnprovenMethod = 'password' | 'email-link';
@@ -859,6 +867,32 @@ export class Users {
     // The notes of accepted passkey answers stay: without them, such an answer could be used again.
     const records = await this.store.findMany('verification', { userId });
     await Promise.all(records.filter((record) => record.purpose !== 'passkey').map((record) => this.store.delete('verification', { id: record.id })));
+  }
+
+  /**
+   * Notes that the address, which has no account, is told so now (`email.send_no_account`). Resolves to false,
+   * noting nothing, if it was told within `intervalMs`: nobody floods a stranger's inbox through madAuth. Of two
+   * requests at once, one gets true. Only a hash of the address is kept, in a `verification` record without a
+   * user; the records whose time is over go as others are noted.
+   */
+  async claimNoAccountMail(emailNormalized: string, intervalMs: number): Promise<boolean> {
+    const now = Date.now();
+    const id = noAccountMailId(emailNormalized);
+    const record: StoredVerification = { id, userId: NO_USER, purpose: 'hint', codeHash: '', attempts: 0, expiresAt: now + intervalMs, email: null };
+    if (!(await this.store.create('verification', record as unknown as Row))) {
+      const noted = (await this.store.findOne('verification', { id, purpose: 'hint' })) as StoredVerification | null;
+      // Gone meanwhile (the request that noted it could not send): the next request notes it anew.
+      if (!noted || noted.expiresAt > now) return false;
+      if ((await this.store.update('verification', { id, expiresAt: noted.expiresAt }, { expiresAt: now + intervalMs })) !== 1) return false;
+    }
+    const some = (await this.store.findMany('verification', { userId: NO_USER }, { limit: 20 })) as unknown as StoredVerification[];
+    await Promise.all(some.filter((old) => old.id !== id && old.expiresAt <= now).map((old) => this.store.delete('verification', { id: old.id, expiresAt: old.expiresAt })));
+    return true;
+  }
+
+  /** Takes {@link claimNoAccountMail}'s note back: the e-mail could not be sent, so the next request may try at once. */
+  async releaseNoAccountMail(emailNormalized: string): Promise<void> {
+    await this.store.delete('verification', { id: noAccountMailId(emailNormalized), purpose: 'hint' });
   }
 
   /**

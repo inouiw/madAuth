@@ -228,7 +228,7 @@ describe('<madauth-login> in German', () => {
 
     fill({ email: 'grace@example.com', password: 'wrong' });
     await submit('signin');
-    expect(text('[part="error"]')).toBe('E-Mail-Adresse oder Passwort ist falsch.');
+    expect(text('[part="error"]')).toBe('E-Mail-Adresse oder Passwort ist falsch, oder es gibt kein Konto für diese Adresse.');
 
     fill({ email: 'new@example.com', password: 'long enough' });
     await submit('signin');
@@ -464,13 +464,13 @@ describe('Madauth.setLocale', () => {
     await openDialog({ locale: 'de' });
     fill({ email: 'grace@example.com', password: 'wrong' });
     await submit('signin');
-    expect(text('[part="error"]')).toBe('E-Mail-Adresse oder Passwort ist falsch.');
+    expect(text('[part="error"]')).toBe('E-Mail-Adresse oder Passwort ist falsch, oder es gibt kein Konto für diese Adresse.');
     fill({ password: 'typed since' });
 
     Madauth.setLocale('en-GB');
     await login().updateComplete;
 
-    expect(text('[part="error"]')).toBe('Email or password is wrong.');
+    expect(text('[part="error"]')).toBe('Email or password is wrong, or there is no account for this address.');
     expect($<HTMLInputElement>('form input[name="email"]')!.value).toBe('grace@example.com');
     expect($<HTMLInputElement>('form input[name="password"]')!.value).toBe('typed since');
   });

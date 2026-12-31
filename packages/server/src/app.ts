@@ -4,7 +4,7 @@ import { cors } from 'hono/cors';
 import { Admins } from './admins.js';
 import { ApiKeys, MADAUTH_SCOPES, ScopeCatalog, apiKeyInfo, grantedScopes, type MadauthScope } from './api-keys.js';
 import { ADMIN_ROLE, claimsFromJson, isAdmin, parseClaims, sameClaims } from './claims.js';
-import { methodConfig, sendsEmailChanges, sendsVerificationEmails, type MadauthConfig } from './config.js';
+import { methodConfig, sendsEmailChanges, sendsSignInHints, sendsVerificationEmails, type MadauthConfig } from './config.js';
 import { importAppleKey } from './apple.js';
 import { MAX_CONNECTIONS, MAX_PROVIDERS, Providers, importProviders, isProviderMethodKind, parseProviderFields, parseProviderKind, providerOf, type DomainTaken, type ProviderKind, type StoredProvider } from './providers.js';
 import { SETUP_TOKEN_PREFIX, Setup } from './setup.js';
@@ -23,6 +23,7 @@ import { enterpriseRoutes } from './routes/enterprise.js';
 import { oidcRoutes } from './routes/oidc.js';
 import { body, error, isRecent, reauthRequired, signedInUser } from './routes/helpers.js';
 import { passwordRoutes } from './routes/password.js';
+import { signInHintRoutes } from './routes/sign-in-hint.js';
 import { clearChallenge, isSetupStep, setChallenge, type NextStep } from './routes/challenge.js';
 import { appOriginOf, redirectBack } from './routes/oauth.js';
 import { impersonationRoutes } from './routes/impersonation.js';
@@ -259,6 +260,8 @@ export function createApp(config: MadauthConfig): Hono {
   const device = (c: Context) => deviceOf(c, config.clientIpHeader);
   const emailVerification = sendsVerificationEmails(config);
   const emailChange = sendsEmailChanges(config);
+  // The sign-in hint: `all` when an address without an account is told so too (`email.send_no_account`).
+  const signInHint = sendsSignInHints(config) ? (config.webhook?.events.has('email.send_no_account') ? 'all' : 'accounts') : undefined;
 
   // GOOGLE_* and GITHUB_* of madAuth before 0.7 become providers once, before the first request reads them. A
   // failed import is logged and tried again a minute later; the requests go on meanwhile, without those providers.
@@ -799,7 +802,9 @@ export function createApp(config: MadauthConfig): Hono {
       // The app can be set up when it is on; `signIn` says whether it signs in on its own (allowAsSignInMethod).
       authenticator: on('authenticator') ? { signIn: signIn('authenticator'), signUp: signIn('authenticator') && emailVerification } : null,
       // `change`: whether a signed-in user can change their address (the webhook sends `email.send_email_change`).
-      email: { verification: emailVerification, change: emailChange },
+      // `signInHint`: whether someone who can't sign in can ask how their address signs in (the webhook sends
+      // `email.send_sign_in_hint`): `all` when an address without an account gets an e-mail too, else `accounts`.
+      email: { verification: emailVerification, change: emailChange, ...(signInHint ? { signInHint } : {}) },
       emailLink: on('email-link') ? { secondFactor: policyOf('email-link', current) } : null,
       // SMS codes as a second factor: a signed-in user can add a phone, and the dialog offers it in the second step.
       sms: on('sms'),
@@ -820,6 +825,7 @@ export function createApp(config: MadauthConfig): Hono {
 
   if (emailVerification && ctx.webhook) emailRoutes(app, ctx, users, ctx.webhook);
   if (emailChange && ctx.webhook) emailChangeRoutes(app, ctx, users, ctx.webhook);
+  if (signInHint && ctx.webhook) signInHintRoutes(app, ctx, users, ctx.webhook);
   if (isConfigured(fixedMethods, 'email-link') && ctx.webhook) emailLinkRoutes(app, ctx, users, ctx.webhook);
   if (isConfigured(fixedMethods, 'sms') && ctx.webhook) smsRoutes(app, ctx, users, ctx.webhook);
   // Always there: whether the store has the provider is a question of each request.

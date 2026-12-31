@@ -80,6 +80,9 @@ const LARGEST: Record<WebhookType, Record<string, unknown>> = {
   'email.send_signin_link': MAIL,
   'email.send_already_registered': ACCOUNT_MAIL,
   'email.send_password_reset_no_password': ACCOUNT_MAIL,
+  'email.send_sign_in_hint': ACCOUNT_MAIL,
+  // To an address without an account: no user.
+  'email.send_no_account': { to: EMAIL, link: LINK.split('#')[0], site: SITE, locale: LOCALE },
   'email.send_email_change': MAIL,
   'email.send_email_changed': { to: EMAIL, link: LINK.split('#')[0], site: SITE, locale: LOCALE, user: { id: ID, name: NAME } },
   'email.send_impersonated': { to: EMAIL, site: SITE, locale: LOCALE, user: { id: ID, name: NAME }, reason: REASON, startedAt: TIME, expiresAt: TIME },

@@ -412,7 +412,9 @@ A signed-in user [changes their address](sign-in-methods.md#changing-the-address
 | `change({ email, redirectTo? })` | — once the link and code went to the new address; the same when another account has it (its owner is told) | `invalid_email`, `same_email`, `too_soon` (an e-mail went to the user less than a minute ago), `reauth_required`, `no_session`, `flow_not_enabled`, `temporarily_unavailable` |
 | `confirmChange({ code })` | `{ email }`: the address is changed, and `Madauth.currentUser` has it | `code_invalid`, `codes_locked`, `email_taken` (another account took the address meanwhile), `no_session`, `flow_not_enabled` |
 
-Asking takes a sign-in within the last two minutes, like adding a method. The link in the e-mail opens `redirectTo` (default: the current page) with `#madauth_change=…`: `Madauth.initialize` makes the change, in any browser, and its result has `emailChanged` (the new address), or the error (`link_invalid`, `email_taken`). Where the user is signed in, the session shows the new address at once; their other sessions at their next check.
+`sendSignInHint({ email, redirectTo? })` is for someone who is not signed in and can't: it e-mails the address how it signs in (see [The sign-in hint](sign-in-methods.md#the-sign-in-hint)). It succeeds for every address, so offer it after a sign-in that failed with `invalid_credentials` and tell the user to check their inbox. `signInHint` says whether the server sends hints and to whom: `all` (an address without an account is told so too), `accounts` (such an address gets nothing, so say that no e-mail means no account), or `false`. Errors: `invalid_email`, `flow_not_enabled`, `temporarily_unavailable`.
+
+Asking for a change takes a sign-in within the last two minutes, like adding a method. The link in the e-mail opens `redirectTo` (default: the current page) with `#madauth_change=…`: `Madauth.initialize` makes the change, in any browser, and its result has `emailChanged` (the new address), or the error (`link_invalid`, `email_taken`). Where the user is signed in, the session shows the new address at once; their other sessions at their next check.
 
 ## API keys: `Madauth.apiKeys`
 

@@ -1,5 +1,13 @@
 # Upgrading
 
+## To 0.7.18
+
+- **New: the sign-in hint.** A sign-in that fails with `invalid_credentials` now says "Email or password is wrong, or there is no account for this address", and madAuth's dialog offers "Email me how I sign in": the address gets an e-mail that names its sign-in methods, or says that it has no account. The page learns nothing. See [The sign-in hint](sign-in-methods.md#the-sign-in-hint). To offer it:
+  - Update your webhook receiver, then add `email.send_sign_in_hint` and `email.send_no_account` to `WEBHOOK_EVENTS`. Without the first, nothing changes but the message. Without the second, an address without an account gets no e-mail.
+  - A login screen of your own uses `Madauth.email.sendSignInHint` and `Madauth.email.signInHint`.
+- **The message of `invalid_credentials`** of `POST /auth/password/signin` changed as above; the code is the same. `ServerConfig.email` has `signInHint`. New texts `signInHint`.
+- No new schema version: the limit of one e-mail a minute to an address without an account uses the `verification` records.
+
 ## To 0.7.17
 
 - **The AWS template turns on changing the address.** `EMAIL_EVENTS` and `EMAIL_LINK_EVENTS` of `deploy/aws`, and its `webhookEvents` default, now list `email.send_email_change` and `email.send_email_changed`, so the next `cdk deploy` offers users to [change their address](sign-in-methods.md#changing-the-address). Update your receiver first: an aws-ses-mailer from before December 2026 does not know these types and answers 400, and every change would fail with `503`. A server older than 0.7.14 doesn't get these two types, on which it would refuse to start. A `cdk.json` of your own keeps its `webhookEvents`: add the two there. To keep it off, pass your own `events` (or `webhookEvents`) without them.

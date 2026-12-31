@@ -70,9 +70,11 @@ export interface FakeServer {
   /** Sign-in is locked after too many failed attempts: it answers 429. */
   locked: boolean;
   /** E-mails "sent": what for, to whom and the link's page. */
-  mails: { purpose: 'verify' | 'reset' | 'signin' | 'registered' | 'change' | 'changed'; to: string; redirectTo: unknown }[];
+  mails: { purpose: 'verify' | 'reset' | 'signin' | 'registered' | 'change' | 'changed' | 'hint' | 'no-account'; to: string; redirectTo: unknown }[];
   /** Whether users can change their address (the server's webhook sends `email.send_email_change`). */
   emailChange: boolean;
+  /** Whether the server sends sign-in hints, and whether an address without an account gets an e-mail too (`all`). */
+  signInHint?: 'accounts' | 'all';
   /** A new address asked for, waiting for its link (CHANGE_TOKEN) or code (CODE): whose and which. */
   pendingChange: { from: string; to: string } | undefined;
   user: MadauthUser | null;
@@ -348,7 +350,7 @@ export function fakeServer(): FakeServer {
           github: server.github && server.methods.github ? { secondFactor: server.policy.github } : null,
           password: server.password && server.methods.password ? { ...server.passwordRules, secondFactor: server.policy.password } : null,
           authenticator: authenticatorOn() ? { signIn: server.methods.authenticator, signUp: server.methods.authenticator && server.password } : null,
-          email: { verification: server.password, change: server.emailChange },
+          email: { verification: server.password, change: server.emailChange, ...(server.signInHint ? { signInHint: server.signInHint } : {}) },
           emailLink: server.emailLink && server.methods['email-link'] ? { secondFactor: server.policy['email-link'] } : null,
           sms: server.methods.sms,
           passkey: server.passkey ? { signUp: false, ...server.passkey } : null,
@@ -576,6 +578,15 @@ export function fakeServer(): FakeServer {
         return json({});
       }
       // --- Changing the address ---
+      case 'POST /auth/email/sign-in-hint': {
+        if (!server.signInHint) break;
+        if (!email?.includes('@')) return json({ error: 'invalid_email', message: 'invalid' }, 400);
+        if (server.emailsDown) return json({ error: 'temporarily_unavailable', message: 'down' }, 503);
+        // The answer is the same for every address: only the inbox learns which it is.
+        if (server.accounts.get(email)?.verified) server.mails.push({ purpose: 'hint', to: email, redirectTo: body.redirectTo });
+        else if (server.signInHint === 'all') server.mails.push({ purpose: 'no-account', to: email, redirectTo: body.redirectTo });
+        return json({}, 202);
+      }
       case 'POST /auth/email/change': {
         if (!server.emailChange) break;
         const user = server.user?.email;
