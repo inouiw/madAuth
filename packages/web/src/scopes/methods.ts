@@ -1,4 +1,5 @@
 import type { LoginMethodId } from '../methods.js';
+import type { SecondFactorPolicy } from '../providers/provider.js';
 import { SECOND_FACTORS, isSecondFactor, ok, type Result, type SecondFactor } from '../result.js';
 import { webauthnSupported } from '../webauthn.js';
 import { serverCalls, type Core } from './core.js';
@@ -20,6 +21,8 @@ export interface SignInMethodInfo {
   /** A passkey: its name, and when it last signed in (0: never). */
   name?: string;
   lastUsedAt?: number;
+  /** An enterprise connection: its name, and whether signing in with it asks for a second factor. */
+  connection?: { name: string; secondFactor: SecondFactorPolicy };
 }
 
 /** What `Madauth.methods.list` resolves to. */
@@ -129,14 +132,19 @@ export function createMethodsApi(core: Core): MethodsApi {
       const ready = await core.whenReady();
       if (!ready.isSuccess) return ready;
       const config = core.config();
-      const asking = secondFactorPolicies(config);
+      const policies = secondFactorPolicies(config);
       const status = <T extends object>(on: unknown, factor: SecondFactor) => (on ? call<T>(`/auth/${factor}/status`, { method: 'GET', session: true }) : undefined);
       const [listed, app, sms] = await Promise.all([
         list(),
         status<{ recoveryCodesLeft: number }>(config?.authenticator, 'authenticator'),
-        status<{ phone: string | null }>(config?.sms && asking.length, 'sms'),
+        status<{ phone: string | null }>(config?.sms && (policies.length || config.sso), 'sms'),
       ]);
       if (!listed.isSuccess) return listed;
+      // The policies of the user's enterprise connections, which the public settings don't have.
+      const asking = [
+        ...policies,
+        ...listed.methods.flatMap(({ method, signIn, connection }) => (signIn && connection && connection.secondFactor !== 'none' ? [{ method, policy: connection.secondFactor }] : [])),
+      ];
       const waysIn = listed.methods.filter((m) => m.signIn);
       const entriesOf = (method: LoginMethodId) =>
         listed.methods.filter((m) => m.method === method).map((m) => ({ ...m, removable: m.removable && !(m.signIn && waysIn.length === 1) }));
@@ -162,7 +170,7 @@ export function createMethodsApi(core: Core): MethodsApi {
       const signInMethods = [...new Set([...offered, ...listed.methods.map((m) => m.method)])]
         .map((method): SignInMethodOverview => {
           const entries = entriesOf(method);
-          const name = config?.providers?.find(({ id }) => id === method)?.name;
+          const name = config?.providers?.find(({ id }) => id === method)?.name ?? entries[0]?.connection?.name;
           return {
             method,
             ...(name ? { name } : {}),

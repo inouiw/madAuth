@@ -73,7 +73,7 @@ export function renderRedirectButton(
  * other sign-up requests); the user comes back to this page, without its hash. With `link`, the flow adds the
  * provider to the signed-in user's methods instead of signing in.
  */
-export function startRedirect(ctx: ProviderContext, method: LoginMethodId, link = false): void {
+export function startRedirect(ctx: Pick<ProviderContext, 'serverUrl' | 'locale'>, method: LoginMethodId, link = false): void {
   const returnTo = location.href.split('#')[0];
   const locale = ctx.locale ? `&locale=${encodeURIComponent(ctx.locale)}` : '';
   location.assign(`${ctx.serverUrl}/auth/providers/${method}/start?return_to=${encodeURIComponent(returnTo)}${locale}${link ? '&link=1' : ''}`);

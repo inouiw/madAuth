@@ -111,6 +111,12 @@ export interface ProviderInfo {
   trustEmail?: boolean;
   /** OpenID Connect: the preset it was added with, if any. */
   preset?: OidcPreset;
+  /** An enterprise connection: the e-mail domains it signs in, normalized (an international one in Punycode). Absent on every other provider. */
+  domains?: string[];
+  /** An enterprise connection: whether a new address gets an account at its first sign-in. */
+  signUp?: boolean;
+  /** An enterprise connection: the link that signs in with it from anywhere, e.g. a tile on the company's dashboard. */
+  startUrl?: string;
   /** Microsoft: whose accounts sign in, `common`, `organizations`, `consumers` or one tenant's id. */
   tenant?: string;
   /** Apple: the Team ID of the developer account. */
@@ -136,6 +142,14 @@ export interface ProviderChanges {
    * `false`). Only for a provider whose addresses its operator verifies, e.g. the company's own.
    */
   trustEmail?: boolean;
+  /**
+   * OpenID Connect: the e-mail domains, separated by spaces, that make a new provider an enterprise connection: the
+   * company's own identity provider, which signs in the addresses of these domains and no others, and has no button.
+   * They can change later, but not go, and a provider without them can't get any.
+   */
+  domains?: string;
+  /** Enterprise connections: whether a new address gets an account at its first sign-in (default `true`). */
+  signUp?: boolean;
   /**
    * Microsoft: whose accounts sign in: `common` (work, school and personal accounts), `organizations` (work and
    * school accounts), `consumers` (personal accounts) or one tenant's id. Its users' accounts stay when it changes.

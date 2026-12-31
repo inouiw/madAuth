@@ -4,6 +4,7 @@
 // are kept in the store as one setting, `providers`, like the sign-in methods; each client secret is encrypted by the
 // key service, so the store alone doesn't reveal it. See "Providers" in docs/server.md.
 import { appleKeyPem, isAppleId, isBundleId } from './apple.js';
+import { connectionIssuerProblem, isConnection, parseDomains } from './enterprise.js';
 import type { KeyService } from './key-service.js';
 import { isTenant } from './microsoft.js';
 import { isIssuer } from './oidc.js';
@@ -76,6 +77,13 @@ export interface StoredProvider {
   trustEmail?: boolean;
   /** OpenID Connect: the preset it was added with (GitLab, LinkedIn, Slack), which the button's logo and the flow follow; see oidc-presets.ts. */
   preset?: OidcPreset;
+  /**
+   * The e-mail domains, normalized, that make the provider an enterprise connection (see enterprise.ts): it signs in
+   * only addresses in them. Absent on every other provider.
+   */
+  domains?: string[];
+  /** An enterprise connection: whether a new address gets an account at its first sign-in. */
+  signUp?: boolean;
   /** Microsoft: whose accounts sign in, `common`, `organizations`, `consumers` or a tenant id (see microsoft.ts). */
   tenant?: string;
   /** Apple: the Team ID of the developer account, which signs the client secret (`secret` holds its `.p8` key). */
@@ -102,6 +110,10 @@ export interface ProviderFields {
   trustEmail?: boolean;
   /** OpenID Connect only, and only when it is added. */
   preset?: OidcPreset;
+  /** OpenID Connect only: makes it an enterprise connection, when it is added; later only a connection's can change. */
+  domains?: string[];
+  /** Enterprise connections only. */
+  signUp?: boolean;
   /** Microsoft only. */
   tenant?: string;
   /** Apple only. */
@@ -109,6 +121,9 @@ export interface ProviderFields {
   keyId?: string;
   bundleIds?: string[];
 }
+
+/** Another connection, `id`, has the domain already. */
+export type DomainTaken = { error: 'domain_taken'; id: string; domain: string };
 
 export type ProviderProblem = { error: 'invalid_provider'; message: string };
 
@@ -124,8 +139,10 @@ const MAX_ISSUER = 256;
 const MAX_SCOPES_LENGTH = 512;
 const MAX_BUNDLE_IDS_LENGTH = 512;
 export const MAX_PROVIDERS = 20;
-const FIELDS = ['kind', 'id', 'name', 'clientId', 'clientSecret', 'issuer', 'scopes', 'trustEmail', 'preset', 'tenant', 'teamId', 'keyId', 'bundleIds'];
-const OIDC_FIELDS = ['issuer', 'scopes', 'trustEmail', 'preset'];
+/** How many enterprise connections there can be, beside the other providers: they are read together with every request. */
+export const MAX_CONNECTIONS = 50;
+const FIELDS = ['kind', 'id', 'name', 'clientId', 'clientSecret', 'issuer', 'scopes', 'trustEmail', 'preset', 'domains', 'signUp', 'tenant', 'teamId', 'keyId', 'bundleIds'];
+const OIDC_FIELDS = ['issuer', 'scopes', 'trustEmail', 'preset', 'domains', 'signUp'];
 const APPLE_FIELDS = ['teamId', 'keyId', 'bundleIds'];
 const CLIENT_ID_PATTERNS: Record<ProviderKind, RegExp> = {
   google: /^[\w.-]+\.apps\.googleusercontent\.com$/,
@@ -180,6 +197,30 @@ function parseBundleIds(value: unknown): string[] | null {
   return ids.length <= MAX_BUNDLE_IDS && ids.every(isBundleId) && ids.join(' ').length <= MAX_BUNDLE_IDS_LENGTH ? (ids as string[]) : null;
 }
 
+/** The fields of an enterprise connection (`domains`, `signUp`), checked; `isOne`: whether the provider is or becomes one. */
+function parseConnectionFields(data: Record<string, unknown>, isOne: boolean, issuer: unknown): Pick<ProviderFields, 'domains' | 'signUp'> | ProviderProblem {
+  const { domains, signUp, trustEmail, preset } = data;
+  if (!isOne) {
+    // Its users' addresses were never held to a domain, and a connection without one would be a button for everyone.
+    if (domains !== undefined) return problem("Only a new provider can be made an enterprise connection: remove this one and add it again with the same id, the same issuer and its domains; its users' accounts stay.");
+    return signUp === undefined ? {} : problem('"signUp" is a field of enterprise connections only, the OpenID Connect providers with domains.');
+  }
+  if (preset !== undefined) return problem("An enterprise connection is the company's own identity provider, which has no preset.");
+  if (trustEmail === true) return problem('An enterprise connection has no trustEmail: its addresses count within its domains, unless it says email_verified: false.');
+  if (signUp !== undefined && typeof signUp !== 'boolean') return problem('signUp must be true or false.');
+  const publicOne = publicIssuerOf(issuer);
+  const wrongIssuer = publicOne ? `Anyone can sign up at ${publicOne.name}, so it can't vouch for a company's addresses.` : typeof issuer === 'string' ? connectionIssuerProblem(issuer) : null;
+  if (wrongIssuer) return problem(wrongIssuer);
+  const switchable = typeof signUp === 'boolean' ? { signUp } : {};
+  if (domains === undefined) return switchable;
+  const parsed = parseDomains(domains);
+  return 'problem' in parsed ? problem(parsed.problem) : { ...parsed, ...switchable };
+}
+
+/** The connection among `providers`, other than `id`, that has one of `domains` already, with that domain. */
+const domainTaken = (providers: readonly StoredProvider[], id: string, domains: readonly string[]): { id: string; domain: string } | undefined =>
+  providers.flatMap((p) => (p.id === id ? [] : (p.domains ?? []).filter((domain) => domains.includes(domain)).map((domain) => ({ id: p.id, domain }))))[0];
+
 /**
  * The fields an admin sends for a provider of `kind`, checked. `adding` asks for what a new provider needs:
  * a client ID, the secret of the kinds that exchange the code on the server, Microsoft's tenant, and Apple's
@@ -190,7 +231,7 @@ export function parseProviderFields(
   kind: ProviderKind,
   data: Record<string, unknown>,
   adding: boolean,
-  current?: Pick<StoredProvider, 'preset' | 'issuer'>,
+  current?: Pick<StoredProvider, 'preset' | 'issuer' | 'domains'>,
 ): ProviderFields | ProviderProblem {
   // A field madAuth doesn't have would otherwise be dropped without a word.
   const unknown = Object.keys(data).find((key) => !FIELDS.includes(key));
@@ -269,6 +310,8 @@ export function parseProviderFields(
   if (publicOne) {
     return problem(`trustEmail can't be true for ${publicOne.name} at ${publicOne.issuer}: anyone can sign up there, so only its email_verified counts.`);
   }
+  const connection = parseConnectionFields(data, adding ? data.domains !== undefined : current?.domains !== undefined, issuer);
+  if ('error' in connection) return connection;
   if (apple && (teamId === undefined ? adding : !isAppleId(teamId))) return problem('teamId must be the Team ID of the Apple developer account: 10 letters and digits.');
   if (apple && (keyId === undefined ? adding : !isAppleId(keyId))) return problem('keyId must be the Key ID of the Sign in with Apple key: 10 letters and digits.');
   const appIds = bundleIds === undefined ? undefined : parseBundleIds(bundleIds);
@@ -283,6 +326,7 @@ export function parseProviderFields(
     ...(extraScopes === undefined ? {} : { scopes: extraScopes }),
     ...(trustEmail === undefined ? {} : { trustEmail }),
     ...(isOidcPreset(preset) ? { preset } : {}),
+    ...connection,
     ...(typeof tenant === 'string' ? { tenant: tenant.toLowerCase() } : {}),
     ...(typeof teamId === 'string' ? { teamId } : {}),
     ...(typeof keyId === 'string' ? { keyId } : {}),
@@ -343,6 +387,8 @@ function isStoredProvider(value: unknown): value is StoredProvider {
         p.scopes.every((scope) => typeof scope === 'string') &&
         typeof p.trustEmail === 'boolean' &&
         (p.preset === undefined || isOidcPreset(p.preset)))) &&
+    // Without its domains a connection must not be read as a provider for everyone.
+    (p.domains === undefined || (p.kind === 'oidc' && Array.isArray(p.domains) && p.domains.length > 0 && p.domains.every((domain) => typeof domain === 'string') && typeof p.signUp === 'boolean')) &&
     (p.kind !== 'microsoft' || isTenant(p.tenant)) &&
     (p.kind !== 'apple' || (isAppleId(p.teamId) && isAppleId(p.keyId) && Array.isArray(p.bundleIds) && p.bundleIds.every(isBundleId)))
   );
@@ -374,14 +420,25 @@ export class Providers {
   /**
    * Adds a provider of `kind` under `id` (both from {@link parseProviderKind}), with `fields` checked by
    * {@link parseProviderFields}; refused if one with the id exists, or if the id of an OpenID Connect provider
-   * was another issuer's (`issuer_bound`, with that issuer).
+   * was another issuer's (`issuer_bound`, with that issuer), or another connection has one of the domains (`domain_taken`).
    */
   async add(
     kind: ProviderKind,
     id: string,
     fields: ProviderFields,
     by: string | null,
-  ): Promise<{ provider: StoredProvider } | { error: 'provider_exists' } | { error: 'too_many_providers' } | { error: 'issuer_bound'; issuer: string }> {
+  ): Promise<{ provider: StoredProvider } | { error: 'provider_exists' } | { error: 'too_many_providers' } | { error: 'issuer_bound'; issuer: string } | DomainTaken> {
+    // Why the list has no place for it. Asked before the id is bound to the issuer, which is for good, and again at the write.
+    const refusal = (providers: readonly StoredProvider[]) => {
+      if (providers.some((p) => p.id === id)) return { error: 'provider_exists' } as const;
+      // Connections and the other providers are counted apart.
+      const connection = fields.domains !== undefined;
+      if (providers.filter((p) => isConnection(p) === connection).length >= (connection ? MAX_CONNECTIONS : MAX_PROVIDERS)) return { error: 'too_many_providers' } as const;
+      const taken = domainTaken(providers, id, fields.domains ?? []);
+      return taken ? ({ error: 'domain_taken', ...taken } as const) : null;
+    };
+    const refused = refusal(await this.list());
+    if (refused) return refused;
     if (kind === 'oidc') {
       const bound = await this.bindIssuer(id, fields.issuer!, by);
       if (bound !== fields.issuer) return { error: 'issuer_bound', issuer: bound };
@@ -396,27 +453,29 @@ export class Providers {
       createdAt: now,
       updatedAt: now,
       ...(kind === 'oidc' ? { issuer: fields.issuer!, scopes: fields.scopes ?? [], trustEmail: fields.trustEmail ?? false, ...(fields.preset ? { preset: fields.preset } : {}) } : {}),
+      ...(fields.domains ? { domains: fields.domains, signUp: fields.signUp ?? true } : {}),
       ...(kind === 'microsoft' ? { tenant: fields.tenant! } : {}),
       ...(kind === 'apple' ? { teamId: fields.teamId!, keyId: fields.keyId!, bundleIds: fields.bundleIds ?? [] } : {}),
     };
     // Set on every attempt, as the setting's change may run again.
-    let full = false;
+    let late: ReturnType<typeof refusal> = null;
     const added = await this.settings.change<unknown>(
       PROVIDERS_SETTING,
       (current) => {
         const providers = this.parse(current);
-        full = providers.length >= MAX_PROVIDERS;
-        return full || providers.some((p) => p.id === provider.id) ? null : [...providers, provider];
+        late = refusal(providers);
+        return late ? null : [...providers, provider];
       },
       by,
     );
-    return added ? { provider } : full ? { error: 'too_many_providers' } : { error: 'provider_exists' };
+    return added ? { provider } : (late ?? { error: 'provider_exists' });
   }
 
-  /** Changes the given fields of a provider (see {@link ProviderFields}). */
-  async update(id: string, fields: ProviderFields, by: string | null): Promise<{ provider: StoredProvider } | { error: 'provider_not_found' }> {
+  /** Changes the given fields of a provider (see {@link ProviderFields}); refused if another connection has one of the domains. */
+  async update(id: string, fields: ProviderFields, by: string | null): Promise<{ provider: StoredProvider } | { error: 'provider_not_found' } | DomainTaken> {
     const secret = fields.clientSecret === undefined ? undefined : fields.clientSecret === null ? null : await this.encrypt(fields.clientSecret);
     let updated: StoredProvider | undefined;
+    let taken: ReturnType<typeof domainTaken>;
     await this.settings.change<unknown>(
       PROVIDERS_SETTING,
       (current) => {
@@ -424,7 +483,8 @@ export class Providers {
         const found = providers.find((p) => p.id === id);
         // Set on every attempt: a retry may find the provider gone.
         updated = undefined;
-        if (!found) return null;
+        taken = domainTaken(providers, id, fields.domains ?? []);
+        if (!found || taken) return null;
         updated = {
           ...found,
           ...(fields.name === undefined ? {} : { name: fields.name }),
@@ -432,6 +492,9 @@ export class Providers {
           ...(secret === undefined ? {} : { secret }),
           ...(fields.scopes === undefined ? {} : { scopes: fields.scopes }),
           ...(fields.trustEmail === undefined ? {} : { trustEmail: fields.trustEmail }),
+          // Only a connection's: one that was removed and added again as another provider meanwhile doesn't become one.
+          ...(fields.domains === undefined || !isConnection(found) ? {} : { domains: fields.domains }),
+          ...(fields.signUp === undefined || !isConnection(found) ? {} : { signUp: fields.signUp }),
           ...(fields.tenant === undefined ? {} : { tenant: fields.tenant }),
           ...(fields.teamId === undefined ? {} : { teamId: fields.teamId }),
           ...(fields.keyId === undefined ? {} : { keyId: fields.keyId }),
@@ -442,7 +505,7 @@ export class Providers {
       },
       by,
     );
-    return updated ? { provider: updated } : { error: 'provider_not_found' };
+    return taken ? { error: 'domain_taken', ...(taken as { id: string; domain: string }) } : updated ? { provider: updated } : { error: 'provider_not_found' };
   }
 
   /**

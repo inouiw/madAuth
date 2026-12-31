@@ -6,7 +6,7 @@ import { ApiKeys, MADAUTH_SCOPES, ScopeCatalog, apiKeyInfo, grantedScopes, type 
 import { ADMIN_ROLE, claimsFromJson, isAdmin, parseClaims, sameClaims } from './claims.js';
 import { methodConfig, sendsEmailChanges, sendsVerificationEmails, type MadauthConfig } from './config.js';
 import { importAppleKey } from './apple.js';
-import { MAX_PROVIDERS, Providers, importProviders, isProviderMethodKind, parseProviderFields, parseProviderKind, providerOf, type ProviderKind, type StoredProvider } from './providers.js';
+import { MAX_CONNECTIONS, MAX_PROVIDERS, Providers, importProviders, isProviderMethodKind, parseProviderFields, parseProviderKind, providerOf, type DomainTaken, type ProviderKind, type StoredProvider } from './providers.js';
 import { SETUP_TOKEN_PREFIX, Setup } from './setup.js';
 import { discover, keysCache } from './oidc.js';
 import type { JWTVerifyGetKey } from 'jose';
@@ -18,6 +18,8 @@ import { emailLinkRoutes } from './routes/email-link.js';
 import { appleRoutes, revokeAppleGrant } from './routes/apple.js';
 import { githubRoutes, revokeGrant } from './routes/github.js';
 import { googleRoutes } from './routes/google.js';
+import { isConnection } from './enterprise.js';
+import { enterpriseRoutes } from './routes/enterprise.js';
 import { oidcRoutes } from './routes/oidc.js';
 import { body, error, isRecent, reauthRequired, signedInUser } from './routes/helpers.js';
 import { passwordRoutes } from './routes/password.js';
@@ -808,8 +810,11 @@ export function createApp(config: MadauthConfig): Hono {
       // The sign-in providers that are on, with the names admins gave them: the web library shows a button for
       // each (with the logo of its `preset`: GitLab, LinkedIn, Slack), and names those whose sign-in can ask for a second factor.
       providers: now.providers
-        .filter((provider) => signsIn(provider.id, now.configured, current))
+        .filter((provider) => !isConnection(provider) && signsIn(provider.id, now.configured, current))
         .map(({ id, kind, name, preset }) => ({ id, kind, name, ...(preset ? { preset } : {}), secondFactor: policyOf(id, current) })),
+      // There when an enterprise connection is on: the sign-in screen then asks for the address first
+      // (`/auth/sso/find`). Not which: their names would tell everyone who the operator's customers are.
+      ...(now.providers.some((provider) => isConnection(provider) && signsIn(provider.id, now.configured, current)) ? { sso: true } : {}),
     });
   });
 
@@ -823,6 +828,7 @@ export function createApp(config: MadauthConfig): Hono {
   appleRoutes(app, ctx);
   // After Google's and GitHub's, whose own routes answer for their ids.
   oidcRoutes(app, ctx);
+  enterpriseRoutes(app, ctx);
   if (config.password && ctx.webhook) passwordRoutes(app, ctx, users, ctx.webhook);
   authenticatorRoutes(app, ctx);
   passkeyRoutes(app, ctx);
@@ -1184,6 +1190,8 @@ export function createApp(config: MadauthConfig): Hono {
     createdAt: provider.createdAt,
     updatedAt: provider.updatedAt,
     ...(provider.kind === 'oidc' ? { issuer: provider.issuer, scopes: provider.scopes, trustEmail: provider.trustEmail, ...(provider.preset ? { preset: provider.preset } : {}) } : {}),
+    // An enterprise connection; `startUrl` signs in with it from anywhere, e.g. a tile on the company's dashboard.
+    ...(isConnection(provider) ? { domains: provider.domains, signUp: provider.signUp, startUrl: `${issuer}/auth/providers/${provider.id}/start` } : {}),
     ...(provider.kind === 'microsoft' ? { tenant: provider.tenant } : {}),
     ...(provider.kind === 'apple' ? { teamId: provider.teamId, keyId: provider.keyId, bundleIds: provider.bundleIds ?? [] } : {}),
   });
@@ -1194,6 +1202,8 @@ export function createApp(config: MadauthConfig): Hono {
   };
   /** Who made a change, as a `provider.*` event tells it. */
   const changedBy = (caller: { by: string | null; setup: boolean }) => ({ by: caller.by, ...(caller.setup ? { bySetupToken: true } : {}) });
+  const domainTaken = (c: Context, taken: DomainTaken) =>
+    c.json({ error: 'invalid_provider', message: `The connection "${taken.id}" has the domain "${taken.domain}" already: a domain belongs to one connection.` }, 400);
   const providerNotFound = (c: Context) => c.json({ error: 'provider_not_found', message: 'There is no provider with this id.' }, 404);
 
   app.post('/auth/admin/providers/list', async (c) => {
@@ -1225,8 +1235,10 @@ export function createApp(config: MadauthConfig): Hono {
     if ('error' in added && added.error === 'issuer_bound') {
       return c.json({ error: 'invalid_provider', message: `The id "${id}" belongs to the issuer "${added.issuer}", whose users' accounts it has: give this provider another id.` }, 400);
     }
+    if ('error' in added && added.error === 'domain_taken') return domainTaken(c, added);
     if ('error' in added && added.error === 'too_many_providers') {
-      return c.json({ error: 'invalid_provider', message: `There are ${MAX_PROVIDERS} providers, the most madAuth keeps: remove one first.` }, 400);
+      const most = fields.domains ? `${MAX_CONNECTIONS} enterprise connections` : `${MAX_PROVIDERS} providers`;
+      return c.json({ error: 'invalid_provider', message: `There are ${most}, the most madAuth keeps: remove one first.` }, 400);
     }
     if ('error' in added) return c.json({ error: added.error, message: `There is a provider "${id}" already: change it with providers/update.` }, 409);
     await ctx.emit('provider.added', { provider: providerInfo(added.provider), ...changedBy(caller) });
@@ -1245,7 +1257,7 @@ export function createApp(config: MadauthConfig): Hono {
     const wrongKey = await checkAppleKey(c, current.kind, fields);
     if (wrongKey) return wrongKey;
     const updated = await providers.update(current.id, fields, caller.by);
-    if ('error' in updated) return providerNotFound(c);
+    if ('error' in updated) return updated.error === 'domain_taken' ? domainTaken(c, updated) : providerNotFound(c);
     await ctx.emit('provider.changed', { provider: providerInfo(updated.provider), ...changedBy(caller) });
     return c.json({ provider: providerInfo(updated.provider) });
   });

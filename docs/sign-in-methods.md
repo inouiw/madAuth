@@ -51,6 +51,10 @@ A signed-in user adds Google, GitHub, Microsoft, Apple, Facebook, X or an OpenID
 
 Removing GitHub takes its authorization back at GitHub, with the token kept from its last sign-in, as deleting the account does; removing Apple gives the refresh token back to Apple the same way (see [Apple security](apple-security.md#giving-the-authorization-back)). Removing Google leaves the app among the user's connected apps at Google.
 
+## Enterprise connections
+
+A user in the domain of an [enterprise connection](server.md#enterprise-connections) gets it as a method by signing in with it, not by adding it here: the company's identity provider vouches for the address, so the account that has it, confirmed, is theirs. It is listed with the connection's name. A user who removes it has it again after the next sign-in at the company.
+
 ## Removing a method
 
 `POST /auth/methods/remove` (`Madauth.methods.remove(id)`) removes a password, Google, GitHub, Microsoft, Apple, Facebook, X, an OpenID Connect provider, the e-mail link or a passkey. The authenticator app takes a code from it (`Madauth.authenticator.remove`), and the phone one sent to it.
@@ -86,5 +90,5 @@ Code: `resetSignIn` in [`users.ts`](../packages/server/src/users.ts), `/auth/adm
 
 ## Not covered yet
 
-- Adding a method by signing in with it: an address that has a password never gets Google by a Google sign-in, also when Google verified the address.
+- Adding a method by signing in with it, but for enterprise connections: an address that has a password never gets Google by a Google sign-in, also when Google verified the address.
 - Revoking Google's grant when Google is removed.

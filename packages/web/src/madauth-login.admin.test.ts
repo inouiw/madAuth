@@ -70,7 +70,7 @@ describe('<madauth-login> for admins: the sign-in providers', () => {
     await click('[data-action="add-provider"]');
     expect(text('h2')).toBe('Add a provider');
     // Google is there already: the other built-in kinds, the presets and OpenID Connect are left.
-    expect($$('[data-kind]').map((row) => row.dataset.kind)).toEqual(['github', 'microsoft', 'apple', 'facebook', 'x', 'gitlab', 'linkedin', 'slack', 'oidc']);
+    expect($$('[data-kind]').map((row) => row.dataset.kind)).toEqual(['github', 'microsoft', 'apple', 'facebook', 'x', 'gitlab', 'linkedin', 'slack', 'oidc', 'connection']);
     await click('[data-kind="oidc"]');
     expect(text('h2')).toBe('Add OpenID Connect');
 

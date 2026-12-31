@@ -15,6 +15,8 @@ export interface FakeOidcOptions {
   pkce?: boolean;
   /** Whether the ID token carries the sign-in's nonce. Default: yes. */
   echoNonce?: boolean;
+  /** Whether the provider names itself in the callback (`iss`, RFC 9207) and says so in its discovery document. Default: no. */
+  namesItself?: boolean;
 }
 
 /** What the next code exchange answers: the ID token's claims (`sub` at least) and what userinfo says. */
@@ -44,6 +46,7 @@ export async function fakeOidcProvider(options: FakeOidcOptions = {}) {
     jwks_uri: `${issuer}/jwks`,
     ...(options.userinfo === false ? {} : { userinfo_endpoint: `${issuer}/userinfo` }),
     ...(options.authMethods ? { token_endpoint_auth_methods_supported: options.authMethods } : {}),
+    ...(options.namesItself ? { authorization_response_iss_parameter_supported: true } : {}),
   };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -106,7 +109,7 @@ export async function fakeOidcProvider(options: FakeOidcOptions = {}) {
       const params = new URL(authorizeUrl).searchParams;
       const code = `code-${next++}`;
       codes.set(code, { ...signIn, nonce: params.get('nonce')!, redirectUri: params.get('redirect_uri')! });
-      return `code=${code}&state=${encodeURIComponent(params.get('state')!)}`;
+      return `code=${code}&state=${encodeURIComponent(params.get('state')!)}${options.namesItself ? `&iss=${encodeURIComponent(issuer)}` : ''}`;
     },
   };
 }

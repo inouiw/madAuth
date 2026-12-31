@@ -6,12 +6,15 @@ import type { AppContext, MethodsNow } from '../app.js';
 import {
   SECOND_FACTORS,
   factorsOn,
+  policyOf,
   requiringSecondFactor,
   signInPredicate,
   type MethodWithSecondFactor,
   type SecondFactor,
+  type SecondFactorPolicy,
 } from '../settings.js';
-import { nameOfMethod } from '../providers.js';
+import { isConnection } from '../enterprise.js';
+import { nameOfMethod, providerOf } from '../providers.js';
 import { factorsAmong, isProviderAccount, lastWayIn, methodOf, preferredFirst, toMadauthUser, type StoredAccount } from '../users.js';
 import { body, error, noSession, recentUser } from './helpers.js';
 import { appOriginOf } from './oauth.js';
@@ -30,6 +33,11 @@ export interface MethodEntry {
   createdAt: number;
   /** A provider (Google, GitHub, an OpenID Connect provider): its address at the last sign-in. */
   email?: string;
+  /**
+   * An enterprise connection: its name, and whether it asks for a second factor, which the public settings of
+   * `/auth/config` don't tell.
+   */
+  connection?: { name: string; secondFactor: SecondFactorPolicy };
   /** A passkey: its name, and when it last signed in (0 never). */
   name?: string;
   lastUsedAt?: number;
@@ -107,6 +115,11 @@ export function methodRoutes(app: Hono, ctx: AppContext, onRemoved: (account: St
     return origin && ctx.config.allowedOrigins.includes(origin) ? origin : undefined;
   };
 
+  const connectionOf = (methods: MethodsNow, method: string): Pick<MethodEntry, 'connection'> => {
+    const provider = providerOf(methods, method);
+    return provider && isConnection(provider) ? { connection: { name: provider.name, secondFactor: policyOf(method, methods.settings) } } : {};
+  };
+
   app.get('/auth/methods', async (c) => {
     const signedIn = await ctx.currentSignIn(c);
     if (!signedIn) return noSession(c);
@@ -124,6 +137,7 @@ export function methodRoutes(app: Hono, ctx: AppContext, onRemoved: (account: St
           removable: isRemovable(method),
           createdAt: account.createdAt,
           ...(isProviderAccount(account) && account.email ? { email: account.email } : {}),
+          ...connectionOf(methods, method),
           ...(method === 'passkey' ? { name: account.name ?? '', lastUsedAt: account.lastUsedAt ?? 0 } : {}),
         };
       });

@@ -127,6 +127,9 @@ export interface FakeServer {
     clientId?: string;
     scopes?: string[];
     trustEmail?: boolean;
+    /** An enterprise connection's: `GET /auth/config` says only that there is one (`sso`). */
+    domains?: string[];
+    signUp?: boolean;
   }[];
   /** How many users sign in with a provider alone, by its id, as a removal counts them. */
   usersAlone: Record<string, number>;
@@ -351,9 +354,17 @@ export function fakeServer(): FakeServer {
           passkey: server.passkey ? { signUp: false, ...server.passkey } : null,
           providers: [
             ...(['google', 'github'] as const).filter((kind) => server[kind] && server.methods[kind]).map((kind) => ({ id: kind, kind, name: server.providerNames[kind], secondFactor: server.policy[kind] })),
-            ...server.oidc.filter((provider) => provider.on !== false).map(({ id, name, secondFactor, kind, preset }) => ({ id, name, secondFactor, kind: kind ?? 'oidc', ...(preset ? { preset } : {}) })),
+            ...server.oidc.filter((provider) => provider.on !== false && !provider.domains).map(({ id, name, secondFactor, kind, preset }) => ({ id, name, secondFactor, kind: kind ?? 'oidc', ...(preset ? { preset } : {}) })),
           ],
+          ...(server.oidc.some((provider) => provider.on !== false && provider.domains) ? { sso: true } : {}),
         });
+      // --- Enterprise connections ---
+      case 'POST /auth/sso/find': {
+        const [, domain] = String((body as { email?: unknown }).email).split('@');
+        if (!domain?.includes('.')) return json({ error: 'invalid_email', message: 'This is not a valid e-mail address.' }, 400);
+        const connection = server.oidc.find((provider) => provider.on !== false && provider.domains?.includes(domain));
+        return json({ connection: connection ? { id: connection.id, name: connection.name } : null });
+      }
       // --- Passkeys ---
       case 'POST /auth/passkey/signin/options':
         if (!server.passkey?.signIn) return json({ error: 'method_disabled', message: 'off' }, 403);
@@ -499,9 +510,13 @@ export function fakeServer(): FakeServer {
         const user = server.user?.email;
         if (!user) return json({ error: 'no_session', message: 'sign in' }, 401);
         const account = server.accounts.get(user);
+        const connectionOf = (method: string) => {
+          const connection = server.oidc.find((provider) => provider.id === method && provider.domains);
+          return connection ? { connection: { name: connection.name, secondFactor: connection.secondFactor } } : {};
+        };
         const methods = [
           ...(account?.password ? [{ id: 'acc_password', method: 'password', signIn: true, removable: true, createdAt: 1 }] : []),
-          ...[...(server.linked.get(user) ?? [])].map((method) => ({ id: `acc_${method}`, method, signIn: method !== 'email-link' || server.methods['email-link'], removable: true, createdAt: 1, ...(method === 'email-link' ? {} : { email: user }) })),
+          ...[...(server.linked.get(user) ?? [])].map((method) => ({ id: `acc_${method}`, method, signIn: method !== 'email-link' || server.methods['email-link'], removable: true, createdAt: 1, ...(method === 'email-link' ? {} : { email: user }), ...connectionOf(method) })),
           ...(server.authenticators.has(user) ? [{ id: 'acc_authenticator', method: 'authenticator', signIn: server.methods.authenticator, removable: false, createdAt: 1 }] : []),
           ...passkeysOf(user).map((p) => ({ id: p.id, method: 'passkey', signIn: !!server.passkey?.signIn, removable: true, createdAt: 1, name: p.name, lastUsedAt: 0 })),
         ];
@@ -1090,7 +1105,7 @@ export function fakeServer(): FakeServer {
       case 'POST /auth/admin/providers/remove': {
         if (!server.user) return json({ error: 'no_session' }, 401);
         if (!isAdmin()) return json({ error: 'forbidden', message: 'admins only' }, 403);
-        const data = body as unknown as { id?: string; kind?: string; preset?: 'gitlab' | 'linkedin' | 'slack'; name?: string; clientId?: string; clientSecret?: string | null; issuer?: string; scopes?: string; trustEmail?: boolean; tenant?: string; teamId?: string; keyId?: string; bundleIds?: string; dryRun?: boolean };
+        const data = body as unknown as { id?: string; kind?: string; preset?: 'gitlab' | 'linkedin' | 'slack'; name?: string; clientId?: string; clientSecret?: string | null; issuer?: string; scopes?: string; trustEmail?: boolean; domains?: string; signUp?: boolean; tenant?: string; teamId?: string; keyId?: string; bundleIds?: string; dryRun?: boolean };
         const action = url.pathname.split('/').at(-1);
         const callbackUrl = (id: string) => `${SERVER}/auth/providers/${id}/callback`;
         const builtIn = (kind: 'google' | 'github') => ({ id: kind, kind, name: server.providerNames[kind], clientId: `${kind}-client`, hasClientSecret: true, callbackUrl: callbackUrl(kind), createdAt: 1, updatedAt: 1 });
@@ -1102,7 +1117,7 @@ export function fakeServer(): FakeServer {
               ? { teamId: p.teamId, keyId: p.keyId, bundleIds: p.bundleIds ?? [] }
               : p.kind === 'facebook' || p.kind === 'x'
                 ? {}
-                : { issuer: p.issuer ?? `https://${p.id}.example.com`, scopes: p.scopes ?? [], trustEmail: p.trustEmail ?? false, ...(p.preset ? { preset: p.preset } : {}) }),
+                : { issuer: p.issuer ?? `https://${p.id}.example.com`, scopes: p.scopes ?? [], trustEmail: p.trustEmail ?? false, ...(p.preset ? { preset: p.preset } : {}), ...(p.domains ? { domains: p.domains, signUp: p.signUp ?? true, startUrl: `${SERVER}/auth/providers/${p.id}/start` } : {}) }),
         });
         const bundleIdsOf = (value: string) => value.split(/[\s,]+/).filter(Boolean);
         if (action === 'list') {
@@ -1152,6 +1167,7 @@ export function fakeServer(): FakeServer {
             scopes: data.scopes?.split(' ').filter(Boolean) ?? [],
             trustEmail: !!data.trustEmail,
             ...(data.preset ? { preset: data.preset } : {}),
+            ...(data.domains ? { domains: data.domains.split(' ').filter(Boolean), signUp: data.signUp ?? true } : {}),
           };
           server.oidc.push(added);
           return json({ provider: oidcInfo(added) });
@@ -1163,6 +1179,8 @@ export function fakeServer(): FakeServer {
               ...(data.clientId ? { clientId: data.clientId } : {}),
               ...(data.scopes !== undefined ? { scopes: data.scopes.split(' ').filter(Boolean) } : {}),
               ...(data.trustEmail !== undefined ? { trustEmail: data.trustEmail } : {}),
+              ...(data.domains !== undefined ? { domains: data.domains.split(' ').filter(Boolean) } : {}),
+              ...(data.signUp !== undefined ? { signUp: data.signUp } : {}),
               ...(data.tenant !== undefined ? { tenant: data.tenant } : {}),
               ...(data.teamId !== undefined ? { teamId: data.teamId } : {}),
               ...(data.keyId !== undefined ? { keyId: data.keyId } : {}),
