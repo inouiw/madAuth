@@ -5,6 +5,7 @@ import { currentPage, type SendEmailOptions } from './email.js';
 /**
  * The signed-in user's e-mail address: changing it. Needs no provider; the server offers it when its webhook sends
  * `email.send_email_change`. `Madauth.showManageSignInMethodsDialog()` shows it as the address's row with "Change".
+ * And, for someone who can't sign in, the sign-in hint: an e-mail that says how their address signs in.
  */
 export interface EmailApi {
   /**
@@ -24,13 +25,40 @@ export interface EmailApi {
   confirmChange(options: { code: string }): Promise<Result<{ email: string }>>;
   /** Whether the server lets users change their address; false until initialized. */
   readonly changeable: boolean;
+  /**
+   * Sends the address an e-mail that says how it signs in (e.g. with a passkey), for someone who can't sign in and
+   * doesn't know which address or method they used. It succeeds for every address, so the page learns nothing:
+   * tell the user to check their inbox. An address without an account is told so by e-mail when `signInHint` is
+   * `all`, and gets nothing when it is `accounts`. One e-mail a minute per address. Fails with `invalid_email`,
+   * `flow_not_enabled` (the server doesn't offer it) or `temporarily_unavailable`.
+   */
+  sendSignInHint(options: SendEmailOptions): Promise<Result>;
+  /**
+   * Whether the server sends sign-in hints, and to whom: `all` (an address without an account is told so too),
+   * `accounts` (only an address with an account gets an e-mail), or false; false until initialized.
+   */
+  readonly signInHint: 'accounts' | 'all' | false;
 }
 
 export function createEmailApi(core: Core): EmailApi {
   const off = () => fail('flow_not_enabled', 'The madAuth server does not let users change their address: its WEBHOOK_EVENTS lacks email.send_email_change.');
   const call = serverCalls(core, { isOn: (config) => !!config?.email.change, switchedOff: off });
 
+  const hint = serverCalls(core, {
+    isOn: (config) => !!config?.email.signInHint,
+    switchedOff: () => fail('flow_not_enabled', 'The madAuth server does not send sign-in hints: its WEBHOOK_EVENTS lacks email.send_sign_in_hint.'),
+  });
+
   return {
+    async sendSignInHint({ email, redirectTo }) {
+      const result = await hint('/auth/email/sign-in-hint', { body: { email, redirectTo: redirectTo ?? currentPage(), locale: core.locale() } });
+      return result.isSuccess ? ok() : result;
+    },
+
+    get signInHint() {
+      return core.config()?.email.signInHint ?? false;
+    },
+
     async change({ email, redirectTo }) {
       const result = await call('/auth/email/change', { body: { email, redirectTo: redirectTo ?? currentPage(), locale: core.locale() }, session: true });
       return result.isSuccess ? ok() : result;

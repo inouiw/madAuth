@@ -76,6 +76,22 @@ The user keeps their id (`sub`), methods, second factors, claims and roles. A pa
 
 Code: [`routes/email-change.ts`](../packages/server/src/routes/email-change.ts), `changeEmail` in [`users.ts`](../packages/server/src/users.ts).
 
+## The sign-in hint
+
+Someone who can't sign in often doesn't know why: the wrong address of several, a password where they signed up with a passkey, or no account at all. The page must not say which, or anyone could find out who has an account (see [No account enumeration](password-security.md#no-account-enumeration)). So a sign-in that fails says all of it ("Email or password is wrong, or there is no account for this address"), and madAuth's dialog offers "Email me how I sign in" under it: the answer goes to the address, which only its owner reads.
+
+`POST /auth/email/sign-in-hint` (`Madauth.email.sendSignInHint`) answers `202` for every address:
+
+- **An address that signs in** gets `email.send_sign_in_hint` with the user's methods (`methods`, e.g. `["passkey"]`), as the "you already have an account" e-mail has them.
+- **An address nobody signs in with** gets `email.send_no_account`: one madAuth doesn't know, or one whose sign-up nobody finished (its unproven password is not named: it may be someone else's). An unknown address may be a stranger's, so a receiver that should never write to strangers leaves the type out of `WEBHOOK_EVENTS`: such an address then gets nothing, and the dialog says that no e-mail within a few minutes means there is no account.
+- **One e-mail a minute per address,** as for the other e-mails: a user's are counted together, and for an unknown address madAuth notes the time under a hash of the address (a `verification` record without a user; the address itself is not stored). Within that minute nothing is sent, and the answer is the same. The notes of earlier addresses go as new ones are made.
+
+The server offers it when its webhook takes `email.send_sign_in_hint`; `/auth/config` says so (`email.signInHint`: `all` or `accounts`). `npx @madauth/server init` lists both types with every e-mail method; your receiver must send them.
+
+What is still visible: while your receiver is down, the request fails with `temporarily_unavailable` for an address that would get an e-mail, and answers `202` for one that gets none. With both types in the list that is every address, so nothing shows.
+
+Code: [`routes/sign-in-hint.ts`](../packages/server/src/routes/sign-in-hint.ts), `claimNoAccountMail` in [`users.ts`](../packages/server/src/users.ts), `sendSignInHint` in [`madauth-login.ts`](../packages/web/src/madauth-login.ts).
+
 ## Losing every way in
 
 A user who lost every way in, or a second factor they can't sign in without, can't change their methods: that takes a sign-in. An admin [resets their sign-in](server.md#resetting-a-users-sign-in) instead: all their methods and second factors go, their sessions end, and the address counts as unconfirmed. The user then signs up again like anyone whose sign-up nobody finished, with any method that is on, and keeps their id, claims and roles. Whoever proves the address next gets the account, so the admin checks who is asking first.

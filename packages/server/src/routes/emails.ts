@@ -26,7 +26,7 @@ export const SIGNIN_LINK_PARAM = 'madauth_signin';
 export const CHANGE_LINK_PARAM = 'madauth_change';
 
 /** The purposes that send a link (and a code) by e-mail; SMS codes are sent by routes/sms.ts. */
-export type LinkPurpose = Exclude<VerificationPurpose, 'sms' | 'passkey'>;
+export type LinkPurpose = Exclude<VerificationPurpose, 'sms' | 'passkey' | 'hint'>;
 
 /** How long each kind of link lives, how it reaches the app, and which e-mail carries it. */
 const LINKS: Record<LinkPurpose, { ttl: number; param: string; type: WebhookType }> = {
@@ -58,11 +58,24 @@ export interface Emails {
   sendChangedNotice(user: StoredUser, previousEmail: string, target: URL, locale?: string): Promise<boolean>;
   /**
    * Tells the owner of an address about the account it has and how it signs in: after a sign-up with it
-   * (`email.send_already_registered`) or a "forgot password" for a user without a password (`email.send_password_reset_no_password`).
-   * Both are optional for the receiver: without the type in its list nothing is sent, and the answer is
+   * (`email.send_already_registered`), a "forgot password" for a user without a password
+   * (`email.send_password_reset_no_password`), or when they ask how they sign in (`email.send_sign_in_hint`).
+   * All are optional for the receiver: without the type in its list nothing is sent, and the answer is
    * the same. Resolves to false if the webhook did not take the e-mail over.
    */
-  sendAccountEmail(user: StoredUser, type: 'email.send_already_registered' | 'email.send_password_reset_no_password', target: URL, locale?: string): Promise<boolean>;
+  sendAccountEmail(
+    user: StoredUser,
+    type: 'email.send_already_registered' | 'email.send_password_reset_no_password' | 'email.send_sign_in_hint',
+    target: URL,
+    locale?: string,
+  ): Promise<boolean>;
+  /**
+   * Tells an address that nobody signs in with it (`email.send_no_account`), if the receiver takes that type:
+   * `user` is the sign-up nobody finished that holds it, or null for an address madAuth doesn't know. One e-mail a
+   * minute per address, counted with the user's other e-mails, or noted for an unknown address. Resolves to false
+   * if the webhook did not take the e-mail over.
+   */
+  sendNoAccountEmail(email: string, user: StoredUser | null, target: URL, locale?: string): Promise<boolean>;
   /** Resolves the user from `{ token }` (an e-mail link) or `{ email, code }`; null if invalid, expired or used. */
   consume(data: Body, purpose: LinkPurpose): Promise<Consumed>;
   /** The answer when a link or code did not resolve to a user. */
@@ -107,6 +120,21 @@ export function createEmails(ctx: AppContext, users: Users, webhook: WebhookClie
       const now = await ctx.methods();
       const methods = await users.signInMethods(user.id, signInPredicate(now.configured, now.settings));
       return sendLimited(user, type, { link: target.href, site: target.host, locale, methods });
+    },
+
+    async sendNoAccountEmail(email, user, target, locale) {
+      const type = 'email.send_no_account';
+      if (!webhook.wants(type)) return true;
+      const data = { link: target.href, site: target.host, locale };
+      if (user) return sendLimited(user, type, data);
+      const emailNormalized = normalizeEmail(email);
+      if (!(await users.claimNoAccountMail(emailNormalized, MAIL_INTERVAL_MS))) return true;
+      const result = await webhook.call(type, { to: email, ...data }, WEBHOOK_TIMEOUT_MS);
+      if (result.ok) return true;
+      console.error(`[madauth] Webhook "${type}" for ${email} failed: ${result.reason}`);
+      // After a failure the address can be asked for again right away.
+      await users.releaseNoAccountMail(emailNormalized);
+      return false;
     },
 
     async consume(data, purpose) {

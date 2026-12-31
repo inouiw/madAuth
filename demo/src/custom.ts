@@ -142,7 +142,7 @@ function showAuthenticatorCode(): void {
 function messageFor(error: MadauthError): string {
   switch (error.code) {
     case 'invalid_credentials':
-      return 'E-mail or password is wrong.';
+      return 'E-mail or password is wrong, or there is no account for this address.';
     case 'email_unverified':
       return 'Please confirm your e-mail address first. We sent you a new e-mail.';
     case 'code_invalid':

@@ -23,9 +23,11 @@ export interface ServerConfig {
   authenticator: { signIn: boolean; signUp: boolean } | null;
   /**
    * Whether the server confirms addresses by e-mail (sign-ups with a password, the authenticator app or a passkey),
-   * and whether a signed-in user can change their address (`change`; older servers leave it out).
+   * whether a signed-in user can change their address (`change`; older servers leave it out), and whether someone
+   * who can't sign in can ask how their address signs in (`signInHint`: `all` when an address without an account
+   * gets an e-mail too, `accounts` when only one with an account does; left out when the server doesn't offer it).
    */
-  email: { verification: boolean; change?: boolean };
+  email: { verification: boolean; change?: boolean; signInHint?: 'accounts' | 'all' };
   /** The passwordless e-mail link, with its policy for the authenticator app as a second factor. */
   emailLink: { secondFactor: SecondFactorPolicy } | null;
   /** Whether SMS codes are on as a second factor: a signed-in user can add a phone, and a sign-in can ask for a code sent to it. */

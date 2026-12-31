@@ -61,7 +61,7 @@ export function passwordRoutes(app: Hono, ctx: AppContext, users: Users, webhook
 
   app.post('/auth/password/signin', async (c) => {
     const data = await body(c);
-    const wrong = () => error(c, 401, 'invalid_credentials', 'E-mail or password is wrong.');
+    const wrong = () => error(c, 401, 'invalid_credentials', 'E-mail or password is wrong, or there is no account for this address.');
     const pw = passwordOf(data.password);
     if (!isValidEmail(data.email) || !pw) return wrong();
 

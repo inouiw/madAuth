@@ -1205,6 +1205,20 @@ export class MadauthLogin extends LitElement {
     this.notice = (strings) => strings.emailSentAgain;
   }
 
+  /** E-mails the address typed how it signs in, after a sign-in that failed; the dialog stays where it is. */
+  private async sendSignInHint(): Promise<void> {
+    const email = this.email;
+    const method = this.error?.method;
+    const result = await this.run(() => Madauth.email.sendSignInHint({ email }));
+    if (!result) return;
+    if (!result.isSuccess) {
+      this.showError(result.error, method);
+      return;
+    }
+    const all = Madauth.email.signInHint === 'all';
+    this.notice = (strings) => (all ? strings.signInHint.sentAll(email) : strings.signInHint.sentAccounts(email));
+  }
+
   private get viewTitle(): string {
     const s = this.strings;
     switch (this.view) {
@@ -1340,6 +1354,8 @@ export class MadauthLogin extends LitElement {
     const restart = error.code === 'setup_expired' && this.view === 'authenticator-setup';
     const restartSms = error.code === 'setup_expired' && this.view === 'sms-setup-code';
     const reauth = error.code === 'reauth_required' && isChangeView(this.view);
+    // Wrong address, wrong method or no account: the page can't say which, an e-mail to the address can.
+    const hint = error.code === 'invalid_credentials' && (this.view === 'signin' || this.view === 'authenticator') && !!Madauth.email.signInHint && !!this.email;
     return html`
       <div class="notice error" part="error" role="alert" data-code=${error.code}>
         ${infoIcon}
@@ -1348,6 +1364,10 @@ export class MadauthLogin extends LitElement {
           ${resend
             ? html`<button class="link" part="link" type="button" data-action="resend-verification" ?disabled=${this.busy}
                 @click=${() => this.resend('verify')}>${this.strings.sendEmailAgain}</button>`
+            : null}
+          ${hint
+            ? html`<button class="link" part="link" type="button" data-action="sign-in-hint" ?disabled=${this.busy}
+                @click=${() => this.sendSignInHint()}>${this.strings.signInHint.action}</button>`
             : null}
           ${restart
             ? html`<button class="link" part="link" type="button" data-action="restart-setup" ?disabled=${this.busy}
