@@ -16,8 +16,9 @@ import { fileURLToPath } from 'node:url';
 /**
  * The events a receiver that sends the e-mails handles, e.g. the aws-ses-mailer of madAuth-webhooks: those of
  * e-mail & password sign-in, and changing the address (the link to the new one, the notice to the former one),
- * which the aws-ses-mailer sends since December 2026 (madAuth 0.7.14). An installed server older than 0.7.14,
- * which would refuse to start on them, doesn't get those two.
+ * which the aws-ses-mailer sends since December 2026 (madAuth 0.7.14), and the sign-in hint (how an address signs
+ * in, or that it has no account), which it sends since January 2027 (madAuth 0.7.18). An installed server that is
+ * older, which would refuse to start on types it doesn't know, doesn't get them.
  */
 export const EMAIL_EVENTS = [
   'email.send_verification',
@@ -26,6 +27,8 @@ export const EMAIL_EVENTS = [
   'email.send_password_reset_no_password',
   'email.send_email_change',
   'email.send_email_changed',
+  'email.send_sign_in_hint',
+  'email.send_no_account',
 ] as const;
 
 /**
@@ -157,7 +160,7 @@ export class MadAuthServer extends Construct {
       ALLOWED_ORIGINS: allowedOrigins.join(','),
       DATABASE_URL: `dynamodb:${this.table.tableName}`,
       MADAUTH_SECRETS_PATH: secretsPath,
-      ...(props.webhook ? { WEBHOOK_URL: props.webhook.url, WEBHOOK_EVENTS: (props.webhook.events ?? EMAIL_EVENTS).filter((type) => !installed || changesEmails(installed) || !EMAIL_CHANGE_EVENTS.includes(type)).join(',') } : {}),
+      ...(props.webhook ? { WEBHOOK_URL: props.webhook.url, WEBHOOK_EVENTS: (props.webhook.events ?? EMAIL_EVENTS).filter((type) => !installed || knowsEvent(installed, type)).join(',') } : {}),
       ...(awsIamReceiver ? { WEBHOOK_AUTH: 'aws-iam' } : {}),
       ...props.environment,
     };
@@ -354,6 +357,24 @@ const EMAIL_CHANGE_EVENTS: readonly string[] = ['email.send_email_change', 'emai
 /** Whether a version of @madauth/server is {@link EMAIL_CHANGE_FROM} or newer: one that changes addresses. */
 export function changesEmails(version: string): boolean {
   return atLeast(version, EMAIL_CHANGE_FROM);
+}
+
+/** The first version of @madauth/server that sends sign-in hints; an older one refuses to start on their types. */
+const SIGN_IN_HINT_FROM = '0.7.18';
+
+/** The types of the sign-in hint, which a server before {@link SIGN_IN_HINT_FROM} doesn't know. */
+const SIGN_IN_HINT_EVENTS: readonly string[] = ['email.send_sign_in_hint', 'email.send_no_account'];
+
+/** Whether a version of @madauth/server is {@link SIGN_IN_HINT_FROM} or newer: one that sends sign-in hints. */
+export function sendsSignInHints(version: string): boolean {
+  return atLeast(version, SIGN_IN_HINT_FROM);
+}
+
+/** Whether a version of @madauth/server knows a webhook type of the template's lists, so it starts with it. */
+function knowsEvent(version: string, type: string): boolean {
+  if (EMAIL_CHANGE_EVENTS.includes(type)) return changesEmails(version);
+  if (SIGN_IN_HINT_EVENTS.includes(type)) return sendsSignInHints(version);
+  return true;
 }
 
 /** Whether `version` (`major.minor.patch`, maybe `-beta.n`) is `from` (a release) or newer. */

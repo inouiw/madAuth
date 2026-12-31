@@ -6,7 +6,7 @@
     "secretsPath": "/madauth",
     "webhookUrl": "",
     "webhookFunctionArn": "",
-    "webhookEvents": "email.send_verification,email.send_password_reset,email.send_already_registered,email.send_email_change,email.send_email_changed",
+    "webhookEvents": "email.send_verification,email.send_password_reset,email.send_already_registered,email.send_email_change,email.send_email_changed,email.send_sign_in_hint,email.send_no_account",
     "rs256Signing": "false",
     "environment": {
       "INITIAL_ADMIN_EMAIL": ""
