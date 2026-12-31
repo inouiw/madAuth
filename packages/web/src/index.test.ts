@@ -52,6 +52,7 @@ describe('@madauth/web', () => {
         'showSignInDialog',
         'signOut',
         'sms',
+        'sso',
         'tokens',
         'authenticator',
       ].sort(),

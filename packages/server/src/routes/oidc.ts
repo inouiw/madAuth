@@ -9,7 +9,8 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppContext } from '../app.js';
 import { APPLE_CANCELLED, APPLE_ENDPOINTS, APPLE_SCOPES, appleProfile, appleUserName, exchangeAppleCode, verifyAppleIdToken } from '../apple.js';
 import { microsoftEndpoints, microsoftProfile, verifyMicrosoftIdToken } from '../microsoft.js';
-import { addressOf, discoveryCache, exchangeCode, suggestedAddress, verifyIdToken, type OidcEndpoints, type OidcTokens } from '../oidc.js';
+import { addressDisowned, isConnection } from '../enterprise.js';
+import { addressOf, discoveryCache, exchangeCode, issuerNamed, suggestedAddress, verifyIdToken, type OidcEndpoints, type OidcTokens } from '../oidc.js';
 import { rulesOf } from '../oidc-presets.js';
 import { isValidEmail, normalizeEmail } from '../password.js';
 import { OIDC_SCOPES, isProviderMethodKind, providerOf, type StoredProvider } from '../providers.js';
@@ -20,6 +21,7 @@ import { localeOf } from '../webhooks.js';
 import { appleCredentialsOf, encryptAppleGrant } from './apple.js';
 import { createEmails } from './emails.js';
 import { setConfirmation } from './email.js';
+import { loginHintOf, resolveConnectionUser, startLinkTarget, type ConnectionSignIn } from './enterprise.js';
 import { accepted, body, error, redirectTarget, signInAnswer, unavailable } from './helpers.js';
 import {
   finishLink,
@@ -158,7 +160,9 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
     const claims = await verifyIdToken(tokens.idToken, { issuer: provider.issuer!, clientId: provider.clientId, nonce, keys, nonceRequired: rulesOf(provider.preset).nonceRequired });
     if (!claims) return { error: 'verification_failed' };
     const key = oidcAccountKey(provider.id, claims.sub!);
-    const address = await addressOf(claims, { endpoints, accessToken: tokens.accessToken, trustEmail: !!provider.trustEmail }, fetchFn);
+    const connection = isConnection(provider);
+    const address = await addressOf(claims, { endpoints, accessToken: tokens.accessToken, trustEmail: connection ? 'unless-denied' : !!provider.trustEmail }, fetchFn);
+    if (connection && 'email' in address) return { key, ...address, verified: address.verified && !addressDisowned(provider, claims) };
     // Neither the ID token nor the userinfo endpoint has an address: the user types one.
     if ('error' in address && address.error === 'email_unverified') {
       const name = typeof claims.name === 'string' && claims.name ? claims.name : undefined;
@@ -170,10 +174,11 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
   };
 
   /** The account behind the callback's code, by the provider's kind: Facebook's and X's from their APIs, the others' from the ID token. */
-  const callbackAccount = async (provider: StoredProvider, code: string, verifier: string, nonce: string, name?: string): Promise<ProviderAccount | { error: string }> => {
+  const callbackAccount = async (provider: StoredProvider, { code, iss }: { code: string; iss?: string }, verifier: string, nonce: string, name?: string): Promise<ProviderAccount | { error: string }> => {
     if (isSocialKind(provider.kind)) return socialAccountOf(provider, provider.kind, code, verifier);
     const found = await endpointsFor(provider);
     if ('problem' in found) return { error: 'temporarily_unavailable' };
+    if (provider.kind === 'oidc' && !issuerNamed(found.endpoints, iss)) return { error: 'verification_failed' };
     const tokens = await tokensFor(provider, found.endpoints, code, verifier);
     if (!tokens) return { error: 'verification_failed' };
     return accountOf(provider, found.endpoints, tokens, nonce, name);
@@ -182,11 +187,20 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
   app.get('/auth/providers/:id/start', async (c) => {
     const provider = await providerOfRoute(c);
     if (!provider) return c.notFound();
-    const returnUrl = ctx.allowedUrl(c.req.query('return_to'));
+    const connection = isConnection(provider);
+    const returnTo = c.req.query('return_to');
+    // Without a page to return to, a connection's start is its start link: a login begun by a third party, e.g. a tile
+    // on the company's dashboard (OpenID Connect Core, section 4). It starts the normal flow, whoever sent the browser.
+    const startLink = connection && returnTo === undefined;
+    const iss = c.req.query('iss');
+    if (startLink && iss !== undefined && iss !== provider.issuer) return c.text('iss is not the issuer of this connection', 400);
+    const returnUrl = startLink ? await startLinkTarget(c, ctx) : ctx.allowedUrl(returnTo);
     if (!returnUrl) return c.text('return_to must be an absolute URL whose origin is in ALLOWED_ORIGINS', 400);
     const back = redirectBack(c, returnUrl.href, provider.id);
     // The browser is on its way from the app: a method that is off sends it back there, with the error.
     if (!(await ctx.enabled(c, provider.id))) return back('method_disabled');
+    // A connection joins the user of its address by itself, and never one of another address.
+    if (connection && c.req.query('link') !== undefined) return back('method_disabled');
     if (isSocialKind(provider.kind)) {
       const oauth = await startOAuth(c, ctx, pathOf(provider.id), returnUrl);
       if ('error' in oauth) return back(oauth.error);
@@ -209,6 +223,7 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
       provider.kind === 'apple'
         ? { scope: APPLE_SCOPES.join(' '), response_mode: 'form_post' }
         : { scope: [...OIDC_SCOPES, ...(provider.scopes ?? [])].join(' '), ...(rulesOf(provider.preset).pkce ? pkce : {}) };
+    const hint = isConnection(provider) ? await loginHintOf(c, ctx, provider) : undefined;
     for (const [name, value] of Object.entries({
       client_id: provider.clientId,
       redirect_uri: callbackUrl(provider.id),
@@ -216,6 +231,7 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
       state: oauth.state,
       nonce: oauth.nonce,
       ...params,
+      ...(hint ? { login_hint: hint } : {}),
     })) {
       url.searchParams.set(name, value);
     }
@@ -259,14 +275,16 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
     if (refused) return back(refused === 'access_denied' || refused === APPLE_CANCELLED ? 'cancelled' : 'verification_failed');
     const code = c.req.query('code');
     if (!code || c.req.query('state') !== oauth.state) return back('verification_failed');
-    const account = await callbackAccount(provider, code, oauth.verifier, oauth.nonce, name);
+    const account = await callbackAccount(provider, { code, iss: c.req.query('iss') }, oauth.verifier, oauth.nonce, name);
     if ('error' in account) return back(account.error);
 
-    // Linking takes the account by its id, whatever its address, or without one: the signed-in user is the proof.
+    // Linking takes the account by its id, whatever its address, or without one: the signed-in user is the proof. Never
+    // for a connection, which has no link flow: one begun while the id was another provider's ends here.
+    if (isConnection(provider) && oauth.link) return back('method_disabled');
     const linked = await finishLink(c, ctx, asOAuthProvider(provider), oauth, { key: account.key, ...(account.email ? { email: account.email } : {}), ...(account.secret ? { secret: account.secret } : {}) });
     if (linked) return linked;
     /** Signs the resolved user in, or goes on with their second step; or sends the browser back with the error. */
-    const signIn = async (resolved: SignInResult) => {
+    const signIn = async (resolved: SignInResult | ConnectionSignIn) => {
       if (!resolved.ok) return back(resolved.error);
       const known = { ...(account.name ? { name: account.name } : {}), ...(account.picture ? { picture: account.picture } : {}) };
       const step = await ctx.secondStep(c, resolved.user, [provider.id], provider.id, account.name || account.picture ? known : undefined);
@@ -276,6 +294,11 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
       return back();
     };
     const profileWith = (email: string) => ({ key: account.key, email, ...(account.name ? { name: account.name } : {}), ...(account.secret ? { secret: account.secret } : {}) });
+    if (isConnection(provider)) {
+      // Refused as it is: an address the company's identity provider doesn't vouch for isn't confirmed by e-mail instead.
+      if (!account.email || !account.verified) return back('email_unverified');
+      return signIn(await resolveConnectionUser(ctx, provider, profileWith(account.email), oauth.locale));
+    }
     if (account.email && account.verified) return signIn(await resolveProviderUser(ctx, asOAuthProvider(provider), profileWith(account.email), oauth.locale));
     if (!account.email) {
       // A returning account needs no address: its user is known.
@@ -312,7 +335,7 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
   // What the dialog offers to type: `{ suggestion }`, the address the provider hinted at, or null.
   app.get('/auth/providers/:id/address', async (c) => {
     const provider = await providerOfRoute(c);
-    if (!provider) return c.notFound();
+    if (!provider || isConnection(provider)) return c.notFound();
     const pending = await pendingOf(c);
     if (!pending) return expired(c, provider);
     return c.json({ suggestion: pending.suggestion ?? null });
@@ -325,7 +348,8 @@ export function oidcRoutes(app: Hono, ctx: AppContext): void {
    */
   app.post('/auth/providers/:id/address', async (c) => {
     const provider = await providerOfRoute(c);
-    if (!provider) return c.notFound();
+    // A connection's address is never typed: the company's identity provider tells it.
+    if (!provider || isConnection(provider)) return c.notFound();
     if (!(await ctx.enabled(c, provider.id))) return error(c, 403, 'method_disabled', 'This way of signing in is switched off.');
     const pending = await pendingOf(c);
     if (!pending || !emails) return expired(c, provider);

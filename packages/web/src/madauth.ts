@@ -40,6 +40,7 @@ import { createPasskeyApi, type PasskeyInfo } from './scopes/passkey.js';
 import { createPasswordApi } from './scopes/password.js';
 import { createProviderApi, type ProviderApi } from './scopes/provider.js';
 import { createSmsApi } from './scopes/sms.js';
+import { createSsoApi } from './scopes/sso.js';
 import { createAuthenticatorApi } from './scopes/authenticator.js';
 import { coreStringsFor, type CoreStrings } from './strings-core.js';
 
@@ -890,6 +891,9 @@ export const Madauth = {
   provider(id: string): ProviderApi {
     return createProviderApi(core, id);
   },
+
+  /** Enterprise connections for custom login screens: the company sign-in of an address, found by its domain. */
+  sso: createSsoApi(core),
 
   /** The authenticator app for custom login screens: sign-in, the second step, the setup. Needs `new Authenticator()`. */
   authenticator: createAuthenticatorApi(core),

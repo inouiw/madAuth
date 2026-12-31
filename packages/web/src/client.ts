@@ -48,6 +48,7 @@ export type { ImpersonateOptions, ImpersonationApi } from './scopes/impersonatio
 export type { DeviceApi, DeviceRequest } from './scopes/device.js';
 export type { ConnectionInfo, ConnectionsApi, ConsentApi, ConsentRequest, ConsentScope } from './scopes/connections.js';
 export type { ClientOptions as TokenClientOptions, TokenSet, TokensApi } from './scopes/tokens.js';
+export type { SsoApi, SsoConnection } from './scopes/sso.js';
 export type { ButtonRenderOptions } from './scopes/button.js';
 export type { ProviderApi } from './scopes/provider.js';
 export type { AdminApi, AdminSessionsApi, Claims, ClientChanges, ClientInfo, FoundUser, NewClient, MethodId, MethodSetting, MethodToSet, MethodsToSet, PasswordRules, NewProvider, OidcPreset, ProviderChanges, ProviderInfo, ProviderKind, Settings, ThirdPartyClients, UserSearch } from './scopes/admin.js';

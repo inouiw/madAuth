@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_API_KEY_NAME, MAX_API_KEY_SCOPES } from './api-keys.js';
 import { MAX_IP_LENGTH, normalizeIp, parseUserAgent } from './device.js';
 import { MAX_RAW_MESSAGE } from './aws-kms.js';
+import { MAX_DOMAINS_LENGTH } from './enterprise.js';
 import { MAX_CLAIMS_BYTES, parseClaims } from './claims.js';
 import { MAX_REASON_LENGTH } from './impersonation.js';
 import { isValidEmail } from './password.js';
@@ -39,8 +40,8 @@ const LINK = `https://${'a'.repeat(MAX_REDIRECT_BYTES - 'https://'.length)}#mada
 const SITE = `${'a'.repeat(253)}:65535`;
 /** A method: madAuth's own, or a provider's id (32 characters). */
 const METHOD = 'm'.repeat(32);
-/** Every method a user can have: madAuth's own, and every provider's. */
-const ALL_METHODS = [...METHODS, ...Array.from({ length: MAX_PROVIDERS }, (_, i) => `p${i}`.padEnd(32, 'x'))];
+/** Every method a user can have: madAuth's own, every provider's, and one enterprise connection. */
+const ALL_METHODS = [...METHODS, ...Array.from({ length: MAX_PROVIDERS + 1 }, (_, i) => `p${i}`.padEnd(32, 'x'))];
 /** A reason for an impersonation: 200 characters of 3 bytes; control characters are removed. */
 const REASON = '€'.repeat(MAX_REASON_LENGTH);
 const TIME = 9_999_999_999_999;
@@ -64,7 +65,10 @@ const PROVIDER = {
   issuer: `https://${'"'.repeat(248)}`,
   scopes: Array.from({ length: 20 }, (_, i) => `s${i}`.padEnd(24, 's')),
   trustEmail: true,
-  preset: 'linkedin',
+  // An enterprise connection's (which has no preset): as many domains as there can be, with all the characters.
+  domains: Array.from({ length: 20 }, (_, i) => `${i}`.padEnd(20, 'd') + '.test'),
+  signUp: false,
+  startUrl: `https://${SITE}/auth/providers/${METHOD}/start`,
 };
 const BY_ADMIN = { by: EMAIL, byApiKey: BY_API_KEY };
 /** A session as `user.signed_in` names it: browser and system from madAuth's short lists, an IPv6 address of 45 characters. */
@@ -120,6 +124,7 @@ describe('the size of the webhook calls', () => {
     expect(LINK.split('#')[0]).toHaveLength(MAX_REDIRECT_BYTES);
     expect(PROVIDER.issuer).toHaveLength(256);
     expect(PROVIDER.scopes.join(' ').length).toBeLessThanOrEqual(512);
+    expect(PROVIDER.domains.join(' ').length).toBeGreaterThanOrEqual(MAX_DOMAINS_LENGTH);
     expect(SESSION.ip).toHaveLength(MAX_IP_LENGTH);
     expect(normalizeIp(SESSION.ip)).toBe(SESSION.ip);
     expect(normalizeIp(`fe80::1%${'e'.repeat(60)}`)).toBeNull();

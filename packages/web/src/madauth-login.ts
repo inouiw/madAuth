@@ -155,6 +155,9 @@ interface ProviderDraft {
   removeSecret: boolean;
   scopes: string;
   trustEmail: boolean;
+  /** An enterprise connection: its e-mail domains separated by spaces, and whether new addresses get an account. */
+  domains: string;
+  signUp: boolean;
   /** Microsoft: `common`, `organizations`, `consumers`, or `single` with `tenantId`; empty until chosen. */
   tenantChoice: '' | 'common' | 'organizations' | 'consumers' | 'single';
   tenantId: string;
@@ -176,6 +179,8 @@ const EMPTY_DRAFT: ProviderDraft = {
   removeSecret: false,
   scopes: '',
   trustEmail: false,
+  domains: '',
+  signUp: true,
   tenantChoice: '',
   tenantId: '',
   teamId: '',
@@ -195,12 +200,14 @@ const tenantChoiceOf = (tenant: string | undefined): Pick<ProviderDraft, 'tenant
 interface ProviderForm {
   kind: ProviderKind;
   preset?: OidcPreset;
+  /** An OpenID Connect provider that is an enterprise connection: it has domains. */
+  connection?: boolean;
   provider?: ProviderInfo;
   draft: ProviderDraft;
 }
 
-/** What the admin dialog offers to add: a kind, or a preset of the OpenID Connect providers. */
-type ProviderChoice = ProviderKind | OidcPreset;
+/** What the admin dialog offers to add: a kind, a preset of the OpenID Connect providers, or an enterprise connection. */
+type ProviderChoice = ProviderKind | OidcPreset | 'connection';
 const PRESETS: readonly OidcPreset[] = ['gitlab', 'linkedin', 'slack'];
 const isPreset = (choice: ProviderChoice): choice is OidcPreset => (PRESETS as readonly string[]).includes(choice);
 /** The issuer a preset's form starts with: only GitLab's can be another (a self-hosted instance). */
@@ -221,7 +228,7 @@ const canTrustEmail = (preset: OidcPreset | undefined, issuer: string | undefine
 };
 
 /** What `addProvider` takes for a new provider of `kind` (of `preset`), from the form. */
-function newProviderOf(kind: ProviderKind, d: ProviderDraft, preset?: OidcPreset): NewProvider {
+function newProviderOf({ kind, draft: d, preset, connection }: ProviderForm): NewProvider {
   const name = d.name.trim();
   const shared = { clientId: d.clientId.trim(), ...(d.clientSecret ? { clientSecret: d.clientSecret } : {}) };
   if (kind === 'microsoft') return { kind, clientId: shared.clientId, clientSecret: d.clientSecret, tenant: tenantOf(d), ...(name ? { name } : {}) };
@@ -254,7 +261,7 @@ function newProviderOf(kind: ProviderKind, d: ProviderDraft, preset?: OidcPreset
     issuer: d.issuer.trim(),
     clientId: shared.clientId,
     clientSecret: d.clientSecret,
-    ...(canTrustEmail(undefined, d.issuer) ? { trustEmail: d.trustEmail } : {}),
+    ...(connection ? { domains: d.domains.trim(), signUp: d.signUp } : canTrustEmail(undefined, d.issuer) ? { trustEmail: d.trustEmail } : {}),
     ...(scopes ? { scopes } : {}),
   };
 }
@@ -270,7 +277,9 @@ function changesOf(provider: ProviderInfo, d: ProviderDraft): ProviderChanges {
     ...(d.clientSecret ? { clientSecret: d.clientSecret } : d.removeSecret ? { clientSecret: null } : {}),
     ...(provider.kind === 'oidc' && scopes !== (provider.scopes ?? []).join(' ') ? { scopes } : {}),
     // Only while the form shows the box: without it, the form's false says nothing.
-    ...(provider.kind === 'oidc' && canTrustEmail(provider.preset, provider.issuer) && d.trustEmail !== !!provider.trustEmail ? { trustEmail: d.trustEmail } : {}),
+    ...(provider.kind === 'oidc' && !provider.domains && canTrustEmail(provider.preset, provider.issuer) && d.trustEmail !== !!provider.trustEmail ? { trustEmail: d.trustEmail } : {}),
+    ...(provider.domains && d.domains.trim() !== provider.domains.join(' ') ? { domains: d.domains.trim() } : {}),
+    ...(provider.domains && d.signUp !== provider.signUp ? { signUp: d.signUp } : {}),
     ...(provider.kind === 'microsoft' && tenantOf(d) !== provider.tenant ? { tenant: tenantOf(d) } : {}),
     ...(provider.kind === 'apple' && d.teamId.trim() && d.teamId.trim() !== provider.teamId ? { teamId: d.teamId.trim() } : {}),
     ...(provider.kind === 'apple' && d.keyId.trim() && d.keyId.trim() !== provider.keyId ? { keyId: d.keyId.trim() } : {}),
@@ -374,6 +383,7 @@ export class MadauthLogin extends LitElement {
     usable: { state: true },
     view: { state: true },
     primary: { state: true },
+    addressAsked: { state: true },
     busy: { state: true },
     email: { state: true },
     newEmail: { state: true },
@@ -437,6 +447,9 @@ export class MadauthLogin extends LitElement {
 
   /** The reset code entered in the check-inbox view, used with the new password. */
   private resetCode?: string;
+
+  /** The address was asked for and has no enterprise connection, or the user went on without: see {@link addressFirst}. */
+  private addressAsked = false;
 
   /** The method whose sign-in is under way: for the second step, and for a sign-up with the authenticator app or a passkey. */
   private primary: LoginMethodId = 'password';
@@ -877,6 +890,7 @@ export class MadauthLogin extends LitElement {
     this.resetCode = undefined;
     this.inboxPurpose = 'verify';
     this.primary = 'password';
+    this.addressAsked = false;
     this.setup = undefined;
     this.setupForSignIn = false;
     this.recoveryCodes = undefined;
@@ -1212,7 +1226,7 @@ export class MadauthLogin extends LitElement {
       case 'admin-add':
         return s.adminView.add;
       case 'admin-provider':
-        return this.providerForm?.provider?.name ?? s.adminView.addHeading(s.adminView.kinds[this.providerForm?.preset ?? this.providerForm?.kind ?? 'oidc']);
+        return this.providerForm?.provider?.name ?? s.adminView.addHeading(s.adminView.kinds[this.providerForm?.connection ? 'connection' : (this.providerForm?.preset ?? this.providerForm?.kind ?? 'oidc')]);
       case 'admin-remove':
         return s.adminView.removeHeading(this.removal?.provider.name ?? '');
       case 'api-keys':
@@ -1443,6 +1457,58 @@ export class MadauthLogin extends LitElement {
       : [];
   }
 
+  /**
+   * Whether the sign-in asks for the address alone first: the server has enterprise connections, and an address of
+   * a company's domain signs in at the company's identity provider. Any other goes on with the methods below.
+   */
+  private get addressFirst(): boolean {
+    return this.usable && Madauth.sso.available && !this.addressAsked;
+  }
+
+  /** The address's form under the providers' `buttons`; `otherWays`: the link that goes on without it, if there is another method. */
+  private renderAddressFirst(buttons: unknown[], otherWays: string | undefined) {
+    const s = this.strings;
+    return html`
+      ${buttons.length ? html`<div class="buttons">${buttons}</div><div class="divider">${s.or}</div>` : null}
+      <form part="form" class="address-first" @submit=${(e: Event) => this.onAddressFirst(e, !!otherWays)}>
+        ${this.emailField()}
+        <p class="hint">${s.addressFirst.hint}</p>
+        <button part="method" class="submit" type="submit" ?disabled=${this.busy}>
+          <span class="label">${s.addressFirst.submit}</span>
+        </button>
+      </form>
+      <p class="links">
+        ${otherWays
+          ? html`<button class="link" part="link" type="button" data-action="other-ways" @click=${() => this.leaveAddressFirst()}>${otherWays}</button>`
+          : null}
+        ${this.view === 'signup' ? this.questionLink(s.haveAccount, 'back', () => this.goTo('signin')) : null}
+      </p>
+    `;
+  }
+
+  private async onAddressFirst(e: Event, hasOtherWays: boolean): Promise<void> {
+    this.email = (this.fields(e).email ?? '').trim();
+    const found = await this.run(() => Madauth.sso.signIn({ email: this.email }));
+    if (!found) return;
+    if (!found.isSuccess) {
+      this.showError(found.error);
+      return;
+    }
+    // The browser is on its way to the company's sign-in.
+    if (found.connection) return;
+    if (hasOtherWays) await this.leaveAddressFirst();
+    else this.notice = (strings) => strings.addressFirst.none;
+  }
+
+  /** On to the other methods, with the address typed so far. */
+  private async leaveAddressFirst(): Promise<void> {
+    this.goTo(this.view);
+    this.addressAsked = true;
+    await this.updateComplete;
+    this.focusView();
+    if (this.email) this.prefill(this.email);
+  }
+
   private renderSignInView() {
     const offered = this.offered;
     // The passkey's button comes first, then the providers with a button of their own, see providerSlots.
@@ -1452,6 +1518,7 @@ export class MadauthLogin extends LitElement {
     const password = offered.find((m) => m.id === 'password');
     const others = offered.filter((m) => !branded.includes(m) && m !== password && m !== passkey);
     const s = this.strings;
+    if (this.addressFirst) return this.renderAddressFirst(buttons, password || others.length || this.passkeySignUpAvailable ? s.otherWays : undefined);
     // Without the password form and its link, the sign-up with a passkey is offered under the buttons.
     const passkeySignUp = !password && this.passkeySignUpAvailable;
     return html`
@@ -1530,6 +1597,7 @@ export class MadauthLogin extends LitElement {
     // A provider (Google, GitHub) signs up a new user as well, so its button is offered here too: this form
     // makes an account with a password (or the app, or a passkey) only.
     const slots = this.providerSlots(this.offered.filter((m) => !!providerFor(m.id)?.renderButton));
+    if (this.addressFirst) return this.renderAddressFirst(slots, s.otherWaysSignUp);
     // The e-mail link signs up a new address too, so someone who opened the dialog on this form finds it
     // here as well, not only on the sign-in form.
     const others = this.offered.filter((m) => m.id === 'email-link');
@@ -2245,7 +2313,8 @@ export class MadauthLogin extends LitElement {
         busy: this.busy,
         passwordChangeable: !!Madauth.password.policy,
         appManageable: !!Madauth.authenticator.policy,
-        nameOf: (method) => nameOfMethod(method, s),
+        // An enterprise connection's name is in the user's methods only.
+        nameOf: (method) => this.overview?.signInMethods.find((row) => row.method === method)?.name ?? nameOfMethod(method, s),
         brandOf: (method) => providerFor(method)?.brand,
         hasOwnButton: (method) => !providerFor(method)?.redirect,
         date: (ms) => this.date(ms),
@@ -2960,7 +3029,7 @@ export class MadauthLogin extends LitElement {
     const v = this.strings.adminView;
     const setting = this.adminSettings?.[provider.id];
     const state = setting ? (setting.enabled ? v.on(v.policies[setting.secondFactor]) : v.off) : undefined;
-    const details = [provider.kind === 'oidc' ? `${v.kinds[provider.preset ?? 'oidc']} · ${provider.id}` : v.kinds[provider.kind], state].filter(Boolean);
+    const details = [provider.domains ? `${v.kinds.connection} · ${provider.domains.join(', ')}` : provider.kind === 'oidc' ? `${v.kinds[provider.preset ?? 'oidc']} · ${provider.id}` : v.kinds[provider.kind], state].filter(Boolean);
     return html`
       <button part="method" class="row detailed" type="button" data-provider=${provider.id} ?disabled=${this.busy} @click=${() => this.editProvider(provider)}>
         <span class="method-text">
@@ -2980,8 +3049,8 @@ export class MadauthLogin extends LitElement {
     const s = this.strings;
     const v = s.adminView;
     const has = (kind: ProviderKind) => !!this.adminProviders?.some((provider) => provider.id === kind);
-    const choices: ProviderChoice[] = ['google', 'github', 'microsoft', 'apple', 'facebook', 'x', ...PRESETS, 'oidc'];
-    const kinds = choices.filter((kind) => kind === 'oidc' || isPreset(kind) || !has(kind));
+    const choices: ProviderChoice[] = ['google', 'github', 'microsoft', 'apple', 'facebook', 'x', ...PRESETS, 'oidc', 'connection'];
+    const kinds = choices.filter((kind) => kind === 'oidc' || kind === 'connection' || isPreset(kind) || !has(kind));
     return html`
       <p class="lead">${v.chooseKind}</p>
       <ul>
@@ -3011,7 +3080,9 @@ export class MadauthLogin extends LitElement {
     const taken = (id: string) => !!this.adminProviders?.some((provider) => provider.id === id);
     this.providerForm = isPreset(choice)
       ? { kind: 'oidc', preset: choice, draft: { ...EMPTY_DRAFT, id: taken(choice) ? '' : choice, issuer: choice === 'gitlab' ? GITLAB_ISSUER : '' } }
-      : { kind: choice, draft: EMPTY_DRAFT };
+      : choice === 'connection'
+        ? { kind: 'oidc', connection: true, draft: EMPTY_DRAFT }
+        : { kind: choice, draft: EMPTY_DRAFT };
     this.goTo('admin-provider');
   }
 
@@ -3021,6 +3092,7 @@ export class MadauthLogin extends LitElement {
     this.providerForm = {
       kind: provider.kind,
       ...(provider.preset ? { preset: provider.preset } : {}),
+      ...(provider.domains ? { connection: true } : {}),
       provider,
       draft: {
         ...EMPTY_DRAFT,
@@ -3030,6 +3102,8 @@ export class MadauthLogin extends LitElement {
         clientId: provider.clientId,
         scopes: (provider.scopes ?? []).join(' '),
         trustEmail: !!provider.trustEmail,
+        domains: (provider.domains ?? []).join(' '),
+        signUp: provider.signUp ?? true,
         ...tenantChoiceOf(provider.tenant),
         teamId: provider.teamId ?? '',
         keyId: provider.keyId ?? '',
@@ -3054,9 +3128,10 @@ export class MadauthLogin extends LitElement {
     const d = form.draft;
     const editing = !!form.provider;
     const oidc = form.kind === 'oidc';
-    const preset = form.preset;
+    const { preset, connection } = form;
+    const startUrl = form.provider?.startUrl;
     /** What the form calls the provider: its preset's or its kind's name. */
-    const kindName = v.kinds[preset ?? form.kind];
+    const kindName = v.kinds[connection ? 'connection' : (preset ?? form.kind)];
     // A preset knows the name and the issuer; only GitLab's issuer is asked for (a self-hosted instance).
     const nameRequired = oidc && !preset;
     const asksIssuer = oidc && (!preset || preset === 'gitlab');
@@ -3091,8 +3166,15 @@ export class MadauthLogin extends LitElement {
           <label for="provider-name">${v.name} ${nameRequired ? null : html`<span class="optional">${s.optional}</span>`}</label>
           <input part="input" id="provider-name" name="name" type="text" autocomplete="off" maxlength="64" ?required=${nameRequired}
             placeholder=${nameRequired ? '' : kindName} .value=${d.name} />
-          <p class="hint">${v.nameHint}</p>
+          <p class="hint">${connection ? v.connectionNameHint : v.nameHint}</p>
         </div>
+        ${connection
+          ? html`<div class="field">
+              <label for="provider-domains">${v.domains}</label>
+              <input part="input" id="provider-domains" name="domains" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" required .value=${d.domains} />
+              <p class="hint">${v.domainsHint}</p>
+            </div>`
+          : null}
         ${asksIssuer || (oidc && editing)
           ? editing
             ? html`<div class="field">
@@ -3136,12 +3218,29 @@ export class MadauthLogin extends LitElement {
                 <input part="input" id="provider-scopes" name="scopes" type="text" autocomplete="off" spellcheck="false" .value=${d.scopes} />
                 <p class="hint">${v.scopesHint}</p>
               </div>
-              ${canTrustEmail(preset, d.issuer.trim())
+              ${connection
+                ? html`<label class="scope">
+                    <input type="checkbox" name="signUp" .checked=${d.signUp} />
+                    <span class="method-text"><span>${v.signUp}</span><span class="hint">${v.signUpHint}</span></span>
+                  </label>`
+                : null}
+              ${!connection && canTrustEmail(preset, d.issuer.trim())
                 ? html`<label class="scope">
                     <input type="checkbox" name="trustEmail" .checked=${d.trustEmail} />
                     <span class="method-text"><span>${v.trustEmail}</span><span class="hint">${v.trustEmailHint}</span></span>
                   </label>`
                 : null}`
+          : null}
+        ${startUrl
+          ? html`<div class="field">
+              <span class="field-label" id="start-url-label">${v.startUrl}</span>
+              <code class="api-key start-url" role="group" aria-labelledby="start-url-label">${startUrl}</code>
+              <p class="hint">
+                ${v.startUrlHint}
+                <button class="link" part="link" type="button" data-action="copy-start-url"
+                  @click=${() => this.copy(startUrl, '.start-url', (strings) => strings.adminView)}>${v.copy}</button>
+              </p>
+            </div>`
           : null}
         <label class="scope"><input type="checkbox" name="on" .checked=${d.on} /><span>${v.switchOn}</span></label>
         ${d.on
@@ -3153,7 +3252,7 @@ export class MadauthLogin extends LitElement {
             </div>`
           : null}
         <button part="method" class="submit" type="submit" ?disabled=${this.busy}>
-          <span class="label">${editing ? v.save : v.addHeading(nameRequired ? d.name.trim() || v.kinds.oidc : kindName)}</span>
+          <span class="label">${editing ? v.save : v.addHeading(nameRequired ? d.name.trim() || kindName : kindName)}</span>
         </button>
       </form>
       <p class="links">
@@ -3226,6 +3325,8 @@ export class MadauthLogin extends LitElement {
         removeSecret: data.has('removeSecret'),
         scopes: text('scopes'),
         trustEmail: data.has('trustEmail'),
+        domains: text('domains'),
+        signUp: data.has('signUp'),
         tenantChoice: text('tenantChoice') as ProviderDraft['tenantChoice'],
         tenantId: text('tenantId'),
         teamId: text('teamId'),
@@ -3253,7 +3354,7 @@ export class MadauthLogin extends LitElement {
 
   /** Adds or changes the provider, then switches it on or off as the form says. */
   private async saveProvider(form: ProviderForm): Promise<Result> {
-    const saved = form.provider ? await this.changeProvider(form.provider, form.draft) : await Madauth.admin.addProvider(newProviderOf(form.kind, form.draft, form.preset));
+    const saved = form.provider ? await this.changeProvider(form.provider, form.draft) : await Madauth.admin.addProvider(newProviderOf(form));
     if (!saved.isSuccess) return saved;
     // From now on the form changes it, also when switching it on fails below; the secret is sent once.
     this.providerForm = { ...form, provider: saved.provider, draft: { ...form.draft, clientSecret: '', removeSecret: false } };

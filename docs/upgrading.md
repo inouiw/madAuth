@@ -17,6 +17,12 @@
   - Refuse in your backends what only the user themselves may do, with `user.actor` of `createSessionVerifier` (the claim `act`).
 - **Check whether you already use a role named `impersonate`:** with this version, its holders can act as your other users. Rename it before you upgrade if they should not.
 - **New error codes** in `@madauth/web`: `not_while_impersonating` and `user_not_impersonable`. `MadauthUser` has `actor`, and `user.session_ended` a new `reason`: `impersonation_over`.
+- **New: enterprise connections.** A company's own identity provider (OpenID Connect) signs in the addresses of the company's domains: `addProvider({ kind: 'oidc', …, domains: 'acme.com' })`, or "Enterprise connection" in the admin dialog. The sign-in dialog then asks for the address first. Without a connection nothing changes, and there is no new schema version. See [Enterprise connections](server.md#enterprise-connections). If you add one:
+  - **Run the new version on every instance first, and remove the connections before you go back to an older one.** An older madAuth reads a connection as an ordinary OpenID Connect provider: with a button for everyone, and without the check of the domains.
+  - A login screen of your own asks for the address with [`Madauth.sso`](custom-ui.md#enterprise-connections-madauthsso).
+- **An OpenID Connect provider's callback is checked for `iss`** (RFC 9207): one that isn't the provider's issuer, or is missing although the provider's discovery document announces it, fails with `verification_failed`. Providers that follow the standard need nothing.
+- **An OpenID Connect provider's `given_name` and `family_name`** are the user's name when it sends no `name`.
+- **More new error codes** in `@madauth/web`: `sso_domain_mismatch`, `sso_account_unconfirmed` and `sso_sign_up_disabled`. `ServerConfig` has `sso`, `SignInMethodInfo` has `connection`, `ProviderInfo` has `domains`, `signUp` and `startUrl`. New texts `addressFirst` and more in `adminView`.
 
 ## To 0.7.14
 

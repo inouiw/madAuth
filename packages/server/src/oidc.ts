@@ -14,6 +14,8 @@ export interface OidcEndpoints {
   userinfoEndpoint?: string;
   /** How the code exchange authenticates: `client_secret_basic` unless the provider supports only `client_secret_post`. */
   clientAuth: 'client_secret_basic' | 'client_secret_post';
+  /** The provider names itself in the callback (`iss`, RFC 9207), so an answer without it is not its own. */
+  namesItself?: true;
 }
 
 /** How long an instance keeps a provider's endpoints before it reads the document again. */
@@ -65,6 +67,7 @@ export async function discover(issuer: string, fetchFn: typeof fetch = fetch): P
       jwksUri: endpoints.jwksUri as string,
       ...(isEndpoint(doc.userinfo_endpoint) ? { userinfoEndpoint: doc.userinfo_endpoint } : {}),
       clientAuth,
+      ...(doc.authorization_response_iss_parameter_supported === true ? { namesItself: true as const } : {}),
     },
   };
 }
@@ -166,25 +169,34 @@ export function suggestedAddress(claims: JWTPayload): string | undefined {
   return typeof claims.preferred_username === 'string' && LOOKS_LIKE_ADDRESS.test(claims.preferred_username) ? claims.preferred_username : undefined;
 }
 
+/** Whether the callback's `iss` (RFC 9207) fits the provider: its issuer when it is there, and there when the provider says it sends it. */
+export const issuerNamed = (endpoints: OidcEndpoints, iss: string | undefined): boolean => (iss === undefined ? !endpoints.namesItself : iss === endpoints.issuer);
+
 /** Whether a claims set says its address is verified: `true`, and `"true"`, which some providers send. */
 const isVerified = (value: unknown) => value === true || value === 'true';
+
+/** The person's name: `name`, or the given and family names of a provider that sends only those. */
+const nameOf = (claims: Record<string, unknown>) =>
+  cutName(claims.name) ?? cutName([claims.given_name, claims.family_name].filter((part) => typeof part === 'string' && part).join(' '));
 
 /**
  * The user's address and name from the ID token, or from the userinfo endpoint when the ID token has no
  * address, and whether it is verified: when the same claims say `email_verified`, or when the provider is
- * marked `trustEmail` (the operator's own provider). An unverified address is confirmed by e-mail before it
+ * marked `trustEmail` (the operator's own provider); with `unless-denied` (an enterprise connection, trusted for
+ * its domains), when the claims don't say otherwise. An unverified address is confirmed by e-mail before it
  * signs anyone up (see `resolveUnconfirmedProviderUser`). The userinfo answer must be about the ID token's
  * `sub`. `email_unverified` when neither has an address.
  */
 export async function addressOf(
   claims: JWTPayload,
-  from: { endpoints: OidcEndpoints; accessToken?: string; trustEmail: boolean },
+  from: { endpoints: OidcEndpoints; accessToken?: string; trustEmail: boolean | 'unless-denied' },
   fetchFn: typeof fetch = fetch,
 ): Promise<{ email: string; name?: string; verified: boolean } | { error: 'email_unverified' | 'verification_failed' }> {
   const read = (source: Record<string, unknown>) => {
     if (typeof source.email !== 'string' || !source.email) return null;
-    const name = cutName(source.name) ?? cutName(claims.name);
-    return { email: source.email, ...(name ? { name } : {}), verified: from.trustEmail || isVerified(source.email_verified) };
+    const name = nameOf(source) ?? nameOf(claims);
+    const trusted = from.trustEmail === 'unless-denied' ? source.email_verified === undefined && claims.email_verified === undefined : from.trustEmail;
+    return { email: source.email, ...(name ? { name } : {}), verified: trusted || isVerified(source.email_verified) };
   };
   const inToken = read(claims);
   if (inToken) return inToken;

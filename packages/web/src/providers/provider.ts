@@ -50,6 +50,11 @@ export interface ServerConfig {
     preset?: 'gitlab' | 'linkedin' | 'slack';
     secondFactor?: SecondFactorPolicy;
   }[];
+  /**
+   * Whether an enterprise connection is on, so the address is asked for first (`Madauth.sso`). Their names aren't
+   * told, and they are none of `providers`. Absent without one, and from servers before madAuth 0.7.17.
+   */
+  sso?: boolean;
 }
 
 /** What a sign-in still needs after its first step, and which sign-in it is. */
