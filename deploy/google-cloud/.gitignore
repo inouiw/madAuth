@@ -1,0 +1,7 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Your values; terraform.tfvars.example is the template for them.
+*.tfvars

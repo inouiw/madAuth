@@ -623,7 +623,7 @@ To create the adapter in your own entry file, use `openD1Adapter(env.DB)` from `
 
 ## Hosting
 
-Ready-made deployment templates are in [`deploy/`](../deploy/README.md). On AWS, [`deploy/aws`](../deploy/aws/README.md) creates the Lambda function, the DynamoDB table and the secrets in the Parameter Store with one `cdk deploy`.
+Ready-made deployment templates are in [`deploy/`](../deploy/README.md). On AWS, [`deploy/aws`](../deploy/aws/README.md) creates the Lambda function, the DynamoDB table and the secrets in the Parameter Store with one `cdk deploy`. On Google Cloud, [`deploy/google-cloud`](../deploy/google-cloud/README.md) does it with Terraform, see [Google Cloud Run](#google-cloud-run).
 
 ### Node
 
@@ -697,6 +697,16 @@ export const handler = createHandler({
 `register` (Azure Functions) and `start` (Node) take the same `env` option.
 
 A receiver needs no webhook secret when it checks the `v1a` signatures (see [Signatures](#signatures)), or, as a Lambda function too, the caller (see [AWS IAM](#aws-iam)).
+
+### Google Cloud Run
+
+The [Terraform template](../deploy/google-cloud/README.md) runs the published image on Cloud Run, with the users in Cloud SQL for PostgreSQL and the secrets in Secret Manager. By hand, or in a Terraform configuration of your own:
+
+- **The image:** Cloud Run pulls `ghcr.io/inouiw/madauth-server:<version>` itself, and sets `PORT` to the container port you choose.
+- **The database:** with Cloud Run's Cloud SQL connection, the database is a Unix socket in the container: `DATABASE_URL=postgres://<user>@/<database>?host=/cloudsql/<project>:<region>:<instance>`. The password can stay out of the URL, in `PGPASSWORD`, which the Postgres driver reads. Limit the service's instances so that 10 connections each stay below the database's `max_connections`.
+- **The keys:** `MADAUTH_KEY_SERVICE=local`, with `MADAUTH_SIGNING_KEY` from Secret Manager in a pinned version. There is no key service for Google Cloud KMS yet.
+- **The browser's address:** `CLIENT_IP_HEADER=x-forwarded-for`, when browsers reach Cloud Run directly.
+- **Your app's origin:** route `/auth/*` and `/.well-known/*` to the service with a reverse proxy or a load balancer. Firebase Hosting doesn't work: it removes madAuth's cookies.
 
 ### Azure Functions
 

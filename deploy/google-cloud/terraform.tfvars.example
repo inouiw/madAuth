@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars and fill in. All variables: variables.tf.
+project_id = "my-project"
+region     = "europe-west1"
+
+# The newest release: https://github.com/inouiw/madAuth/releases
+image = "ghcr.io/inouiw/madauth-server:0.7.16"
+
+# Your app's origin, which routes /auth/* and /.well-known/* to madAuth.
+issuer = "https://example.com"
+
+environment = {
+  INITIAL_ADMIN_EMAIL = "you@example.com"
+}
+
+# webhook_url = "https://madauth-mailer-123456789012.europe-west1.run.app/webhook"
