@@ -26,8 +26,9 @@ madauth() {
   (cd "$workdir" && npx --yes @madauth/server@latest "$@")
 }
 
-# A filter, not `describe`, whose failure could also mean a missing permission.
-existing="$(gcloud secrets list --project "$project" --filter "name ~ /secrets/$secret\$" --format 'value(name)')"
+# A filter, not `describe`, whose failure could also mean a missing permission. Errors only: without a secret in the
+# project, gcloud warns that the filter's key is in no resource.
+existing="$(gcloud secrets list --project "$project" --verbosity error --filter "name ~ /secrets/$secret\$" --format 'value(name)')"
 if [[ -n "$existing" ]]; then
   echo "$secret exists, kept."
 else

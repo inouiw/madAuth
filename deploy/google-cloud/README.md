@@ -97,7 +97,7 @@ terraform init
 terraform apply
 ```
 
-If the service fails with *Permission denied*, a new role hasn't reached every part of Google Cloud yet: run `terraform apply` again after a minute, which replaces the failed service.
+If the apply fails with *Permission denied*, or with *Caller does not have required permission to use project* (403, `USER_PROJECT_DENIED`), a new role or a newly enabled API hasn't reached every part of Google Cloud yet; the second happens in a project made minutes ago. Run `terraform apply` again after a minute: it keeps what exists, creates the rest and replaces a failed service.
 
 The output `url` is the server's own address. Check it:
 
