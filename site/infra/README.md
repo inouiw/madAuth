@@ -83,10 +83,11 @@ cd deploy/aws && npm ci && npm run build && cd ../../site/infra && npm ci
 
    Until it is active, the budget counts nothing (Billing → Cost allocation tags shows the status).
 
-8. **Let chat apps connect** to the demo's MCP server: as an admin on madauth.com/demo, run
+8. **Set the login page and let chat apps connect** to the demo's MCP server: as an admin on madauth.com/demo, run
 
    ```js
    await Madauth.admin.setSettings({
+     loginUrl: '/demo/',
      thirdPartyClients: {
        hosts: ['claude.ai', 'chatgpt.com'],
        resources: ['https://madauth.com/demo/mcp'],
@@ -96,7 +97,9 @@ cd deploy/aws && npm ci && npm run build && cd ../../site/infra && npm ci
    });
    ```
 
-   It is in the store, like the providers: a fresh table needs it again. See [Chat apps](../../demo/README.md#chat-apps).
+   `loginUrl` is where madAuth sends people to sign in for another application (a chat app, an OpenID Connect client) or to approve a device. Without it that is `/`, here the landing page, which has no sign-in dialog: whoever isn't signed in already gets stuck there.
+
+   Both are in the store, like the providers: a fresh table needs them again. See [Chat apps](../../demo/README.md#chat-apps).
 
 9. **Leave the SES sandbox.** In the SES console (eu-central-1), go to **Account dashboard** → **Request production access**. Until AWS grants it, e-mails only reach verified addresses.
 
@@ -124,4 +127,6 @@ Then sign in at https://madauth.com/demo/ with Google, with GitHub and with e-ma
 curl -i -X POST https://madauth.com/demo/mcp
 ```
 
-answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://madauth.com/.well-known/oauth-protected-resource/demo/mcp", …`. Then add `https://madauth.com/demo/mcp` as a custom connector in Claude or ChatGPT.
+answers `401` with `Bearer resource_metadata="https://madauth.com/.well-known/oauth-protected-resource/demo/mcp", …` in `x-amzn-remapped-www-authenticate` (the Lambda Function URL renames `WWW-Authenticate`; chat apps find the metadata at its well-known URL).
+
+Then sign out at https://madauth.com/demo/ and add `https://madauth.com/demo/mcp` as a custom connector in Claude or ChatGPT: connecting opens madauth.com/demo/ with the sign-in dialog, then the consent dialog.
