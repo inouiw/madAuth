@@ -700,7 +700,7 @@ A receiver needs no webhook secret when it checks the `v1a` signatures (see [Sig
 
 ### Google Cloud Run
 
-The [Terraform template](../deploy/google-cloud/README.md) runs the published image on Cloud Run, with the users in Cloud SQL for PostgreSQL and the secrets in Secret Manager. It has not been deployed in a real project yet. By hand, or in a Terraform configuration of your own:
+The [Terraform template](../deploy/google-cloud/README.md) runs the published image on Cloud Run, with the users in Cloud SQL for PostgreSQL and the secrets in Secret Manager. By hand, or in a Terraform configuration of your own:
 
 - **The image:** Cloud Run pulls `ghcr.io/inouiw/madauth-server:<version>` itself, and sets `PORT` to the container port you choose.
 - **The database:** with Cloud Run's Cloud SQL connection, the database is a Unix socket in the container: `DATABASE_URL=postgres://<user>@/<database>?host=/cloudsql/<project>:<region>:<instance>`. The password can stay out of the URL, in `PGPASSWORD`, which the Postgres driver reads. Limit the service's instances so that 10 connections each stay below the database's `max_connections`.

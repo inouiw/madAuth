@@ -2,8 +2,6 @@
 
 Runs the madAuth server on Cloud Run, with the users in Cloud SQL for PostgreSQL and the secrets in Secret Manager. At low traffic it costs about [$10 a month](#cost), nearly all of it for the database.
 
-> **Not deployed yet.** The template is checked with `terraform validate`, with tests against a mocked Google Cloud, and by running the published image with the same settings against a local Postgres. It has not yet run in a real project. If a step doesn't work as described, please [open an issue](https://github.com/inouiw/madAuth/issues).
-
 What it creates ([`main.tf`](main.tf)):
 
 - **A Cloud Run service** that runs the published image `ghcr.io/inouiw/madauth-server`, with 1 vCPU and 512 MB, from no instance without traffic up to two. It is public, since browsers call it; madAuth checks the `Origin` of every request itself (`ALLOWED_ORIGINS`).

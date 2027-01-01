@@ -47,7 +47,7 @@ Other applications (Grafana, Nextcloud, internal tools, native and command-line 
 | | Azure Functions | available |
 | | Cloudflare Workers, with a [template](deploy/cloudflare/README.md) | available |
 | | Your own Node server (`createApp`, a Hono app) | available |
-| | Google Cloud Run, with a [Terraform template](deploy/google-cloud/README.md) (not deployed yet) | available |
+| | Google Cloud Run, with a [Terraform template](deploy/google-cloud/README.md) | available |
 | | A deployment template for Azure | open ([#101](https://github.com/inouiw/madAuth/issues/101)) |
 | Database | SQLite | available |
 | | Postgres | available |
