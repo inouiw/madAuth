@@ -1,6 +1,6 @@
 {
   "name": "@madauth/server",
-  "version": "0.7.16",
+  "version": "0.7.17",
   "description": "madAuth server: Google, GitHub, OpenID Connect, e-mail & password, e-mail link, passkey, authenticator-app and SMS-code sign-in with madAuth sessions, for Node, Docker, AWS Lambda, Azure Functions and Cloudflare Workers.",
   "license": "MIT",
   "author": "David Neuy",
@@ -172,7 +172,7 @@
     "mysql2": "^3.27.0",
     "openid-client": "^6.8.8",
     "pg": "^8.23.1",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.0.3",

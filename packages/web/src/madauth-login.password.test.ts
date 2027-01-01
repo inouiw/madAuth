@@ -144,8 +144,71 @@ describe('<madauth-login> with e-mail & password', () => {
     await submit('signin');
 
     expect($('[part="error"]')!.dataset.code).toBe('invalid_credentials');
-    expect($('[part="error"]')!.textContent).toContain('Email or password is wrong.');
+    expect($('[part="error"]')!.textContent).toContain('Email or password is wrong, or there is no account for this address.');
     expect($<HTMLDialogElement>('dialog')!.open).toBe(true);
+    // A server that sends no sign-in hints: nothing is offered.
+    expect($('[data-action="sign-in-hint"]')).toBeNull();
+  });
+
+  it('D2a: after a failed sign-in the address can be e-mailed how it signs in; the dialog says the same for every address', async () => {
+    const server = fakeServer();
+    server.signInHint = 'all';
+    void openDialog();
+    await settle();
+
+    // An address without an account: the same error as for a wrong password, and the same offer.
+    await fill({ email: 'Nobody@Example.com', password: 'whatever' });
+    await submit('signin');
+    expect($('[part="error"]')!.dataset.code).toBe('invalid_credentials');
+    $('[data-action="sign-in-hint"]')!.click();
+    await settle();
+
+    expect(server.mails.at(-1)).toMatchObject({ purpose: 'no-account', to: 'nobody@example.com' });
+    expect($('[part="error"]')).toBeNull();
+    expect($('.notice[role="status"]')!.textContent).toContain('We sent an email to Nobody@Example.com. It says how this address signs in, or that it has no account.');
+    expect($('form.signin')).not.toBeNull();
+    // The button is gone with the error: the focus is back in the form.
+    expect(login().shadowRoot!.activeElement).toBe($('form.signin input[name="email"]'));
+
+    // An address with an account: its owner is told how it signs in, the dialog says the same.
+    await fill({ email: 'grace@example.com', password: 'wrong' });
+    await submit('signin');
+    $('[data-action="sign-in-hint"]')!.click();
+    await settle();
+
+    expect(server.mails.at(-1)).toMatchObject({ purpose: 'hint', to: 'grace@example.com' });
+    expect($('.notice[role="status"]')!.textContent).toContain(`We sent an email to ${grace.email}. It says how this address signs in, or that it has no account.`);
+  });
+
+  it('D2b: a server that only e-mails addresses with an account says so, and that no e-mail means no account', async () => {
+    const server = fakeServer();
+    server.signInHint = 'accounts';
+    void openDialog();
+    await settle();
+
+    await fill({ email: 'nobody@example.com', password: 'whatever' });
+    await submit('signin');
+    $('[data-action="sign-in-hint"]')!.click();
+    await settle();
+
+    expect(server.mails).toEqual([]);
+    expect($('.notice[role="status"]')!.textContent).toContain('If nobody@example.com has an account, we sent it an email that says how it signs in. No email within a few minutes means there is no account for this address.');
+  });
+
+  it('D2c: a hint the server could not send shows why, and can be asked for again', async () => {
+    const server = fakeServer();
+    server.signInHint = 'all';
+    void openDialog();
+    await settle();
+    await fill({ email: 'grace@example.com', password: 'wrong' });
+    await submit('signin');
+
+    server.emailsDown = true;
+    $('[data-action="sign-in-hint"]')!.click();
+    await settle();
+
+    expect($('[part="error"]')!.dataset.code).toBe('temporarily_unavailable');
+    expect(server.mails).toEqual([]);
   });
 
   it('D3: creating an account leads to the check-inbox view; back leads to sign-in', async () => {

@@ -64,6 +64,16 @@ export const en = {
   back: 'Back',
   sendEmail: 'Send email',
   sendEmailAgain: 'Send the email again',
+  /**
+   * After `invalid_credentials`: the button that e-mails the address how it signs in, and what the dialog says
+   * then. `sentAll`: an address without an account gets an e-mail too; `sentAccounts`: only one with an account.
+   */
+  signInHint: {
+    action: 'Email me how I sign in',
+    sentAll: (email: string) => `We sent an email to ${email}. It says how this address signs in, or that it has no account.`,
+    sentAccounts: (email: string) =>
+      `If ${email} has an account, we sent it an email that says how it signs in. No email within a few minutes means there is no account for this address.`,
+  },
   continue: 'Continue',
   setPassword: 'Set password',
 
@@ -519,7 +529,7 @@ export const en = {
     email_unverified: 'The email address of this account is not verified.',
     cancelled: 'The sign-in was cancelled.',
     not_initialized: 'Sign-in is not set up on this page.',
-    invalid_credentials: 'Email or password is wrong.',
+    invalid_credentials: 'Email or password is wrong, or there is no account for this address.',
     invalid_email: 'Please enter a valid email address.',
     link_invalid: 'This link is invalid or has expired. Please ask for a new email.',
     code_invalid: 'The code is wrong or has expired.',
@@ -628,6 +638,12 @@ export const de: Strings = {
   back: 'Zurück',
   sendEmail: 'E-Mail senden',
   sendEmailAgain: 'E-Mail erneut senden',
+  signInHint: {
+    action: 'Per E-Mail erfahren, wie ich mich anmelde',
+    sentAll: (email) => `Wir haben eine E-Mail an ${email} gesendet. Darin steht, wie sich diese Adresse anmeldet, oder dass sie kein Konto hat.`,
+    sentAccounts: (email) =>
+      `Falls ${email} ein Konto hat, haben wir eine E-Mail an diese Adresse gesendet, in der steht, wie sie sich anmeldet. Kommt innerhalb weniger Minuten keine E-Mail, gibt es kein Konto für diese Adresse.`,
+  },
   continue: 'Weiter',
   setPassword: 'Passwort festlegen',
 
@@ -1007,7 +1023,7 @@ export const de: Strings = {
     email_unverified: 'Die E-Mail-Adresse dieses Kontos ist nicht bestätigt.',
     cancelled: 'Die Anmeldung wurde abgebrochen.',
     not_initialized: 'Die Anmeldung ist auf dieser Seite nicht eingerichtet.',
-    invalid_credentials: 'E-Mail-Adresse oder Passwort ist falsch.',
+    invalid_credentials: 'E-Mail-Adresse oder Passwort ist falsch, oder es gibt kein Konto für diese Adresse.',
     invalid_email: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
     link_invalid: 'Dieser Link ist ungültig oder abgelaufen. Bitte fordern Sie eine neue E-Mail an.',
     code_invalid: 'Der Bestätigungscode ist falsch oder abgelaufen.',

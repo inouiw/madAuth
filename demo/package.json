@@ -23,10 +23,10 @@
   },
   "devDependencies": {
     "@aws-sdk/client-dynamodb": "^3.1189.0",
-    "happy-dom": "^20.14.5",
+    "happy-dom": "^21.0.4",
     "tsx": "^4.23.16",
     "typescript": "^5.9.2",
-    "vite": "^7.1.7",
+    "vite": "^7.3.8",
     "vitest": "^5.0.3"
   }
 }

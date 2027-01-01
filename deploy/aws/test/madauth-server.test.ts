@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { MadAuthServer, signsRs256, signsWebhooksWithIam, signsWebhooksWithKey } from '../lib/madauth-server.js';
+import { MadAuthServer, changesEmails, sendsSignInHints, signsRs256, signsWebhooksWithIam, signsWebhooksWithKey } from '../lib/madauth-server.js';
 
 const MAILER_URL = 'https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.eu-central-1.on.aws/';
 // This repository's server, which signs with AWS IAM whatever its version says.
@@ -205,4 +205,47 @@ test('an AWS_IAM receiver needs an installed server that knows WEBHOOK_AUTH', ()
 test('the table deletes the items of expired sessions by their `ttl`', () => {
   const { template } = synth();
   template.hasResourceProperties('AWS::DynamoDB::Table', { TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true } });
+});
+
+test('the default events are the e-mails of e-mail & password sign-in, of changing the address and of the sign-in hint', () => {
+  const { template } = synth();
+
+  assert.deepEqual(String(serverEnvironment(template).WEBHOOK_EVENTS).split(','), [
+    'email.send_verification',
+    'email.send_password_reset',
+    'email.send_already_registered',
+    'email.send_password_reset_no_password',
+    'email.send_email_change',
+    'email.send_email_changed',
+    'email.send_sign_in_hint',
+    'email.send_no_account',
+  ]);
+});
+
+test('an installed server before 0.7.14 does not get the types of changing the address, on which it would not start', () => {
+  assert.equal(changesEmails('0.7.13'), false);
+  assert.equal(changesEmails('0.7.14-beta.1'), false);
+  assert.equal(changesEmails('0.7.14'), true);
+  assert.equal(changesEmails('0.8.0'), true);
+  const entry = import.meta.resolve('@madauth/server/aws-kms');
+  const installed = (JSON.parse(readFileSync(new URL('../package.json', entry), 'utf8')) as { version: string }).version;
+
+  const events = String(serverEnvironment(synth(undefined, null).template).WEBHOOK_EVENTS).split(',');
+
+  assert.equal(events.includes('email.send_email_change') && events.includes('email.send_email_changed'), changesEmails(installed));
+  assert.ok(events.includes('email.send_verification'));
+});
+
+test('an installed server before 0.7.18 does not get the types of the sign-in hint, on which it would not start', () => {
+  assert.equal(sendsSignInHints('0.7.17'), false);
+  assert.equal(sendsSignInHints('0.7.18-beta.1'), false);
+  assert.equal(sendsSignInHints('0.7.18'), true);
+  assert.equal(sendsSignInHints('0.8.0'), true);
+  const entry = import.meta.resolve('@madauth/server/aws-kms');
+  const installed = (JSON.parse(readFileSync(new URL('../package.json', entry), 'utf8')) as { version: string }).version;
+
+  const events = String(serverEnvironment(synth(undefined, null).template).WEBHOOK_EVENTS).split(',');
+
+  assert.equal(events.includes('email.send_sign_in_hint') && events.includes('email.send_no_account'), sendsSignInHints(installed));
+  assert.ok(events.includes('email.send_verification'));
 });

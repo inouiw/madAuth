@@ -63,7 +63,7 @@ Set your values in [`cdk.json`](cdk.json) under `context`:
 | `secretsPath` | `/madauth` | Where step 2 stored the secrets |
 | `webhookUrl` | `https://abc.lambda-url.eu-central-1.on.aws/` | Empty: no e-mails, so people sign in only through the providers an admin adds (step 5) |
 | `webhookFunctionArn` | `arn:aws:lambda:eu-central-1:123456789012:function:madauth-mailer` | The receiver's function, when `webhookUrl` is its Function URL with `AWS_IAM` auth, in this account. Empty: the calls are signed with the Ed25519 key in KMS (`v1a`), and with `WEBHOOK_SECRET` (`v1`) while it is in the Parameter Store. See [A webhook receiver with AWS IAM](#a-webhook-receiver-with-aws-iam). |
-| `webhookEvents` | `email.send_verification,email.send_password_reset,email.send_already_registered` | What the receiver handles. This default turns on e-mail & password sign-in; add `email.send_signin_link` for the e-mail link. |
+| `webhookEvents` | `email.send_verification,email.send_password_reset,email.send_already_registered,email.send_email_change,email.send_email_changed,email.send_sign_in_hint,email.send_no_account` | What the receiver handles. This default turns on e-mail & password sign-in, [changing the address](../../docs/sign-in-methods.md#changing-the-address) and the [sign-in hint](../../docs/sign-in-methods.md#the-sign-in-hint) (leave `email.send_no_account` out to never write to an address without an account); add `email.send_signin_link` for the e-mail link. |
 | `environment` | `{ "INITIAL_ADMIN_EMAIL": "you@example.com" }` | More environment variables of the server, each under its own name, see [all settings](../../docs/server.md#configuration): `INITIAL_ADMIN_EMAIL` makes you the first admin (madAuth 0.6 or newer, see [Administration](#administration)), others are e.g. `PASSKEY_RP_ID`, `AUTHENTICATOR_ISSUER` or `SESSION_TTL`. |
 | `rs256Signing` | `true` | Also an RS256 key in KMS ($1 a month more), for OpenID Connect clients that can't verify ES256; see [RS256 ID tokens](../../docs/server.md#rs256-id-tokens). Default: `false`; once created, the key stays. |
 
@@ -119,7 +119,7 @@ import { EMAIL_LINK_EVENTS, MadAuthServer } from '@madauth/deploy-aws';
 const madauth = new MadAuthServer(this, 'MadAuth', {
   issuer: 'https://example.com',
   secretsPath: '/madauth',
-  // The e-mails of e-mail & password and of the e-mail link; EMAIL_EVENTS without the e-mail link.
+  // The e-mails of e-mail & password, of the e-mail link and of changing the address; EMAIL_EVENTS without the e-mail link.
   webhook: { url: mailerUrl, events: EMAIL_LINK_EVENTS },
   reservedConcurrentExecutions: 10,
 });
